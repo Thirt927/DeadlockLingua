@@ -97,6 +97,14 @@
   code { color: var(--accent); font-size: 12.5px; background: rgba(201,164,78,.08); padding: 1px 5px; border-radius: 4px; }
   .fieldname { color: var(--dim); font-size: 11px; font-family: ui-monospace, Consolas, monospace; }
 
+  /* ---- 逐字段校验 & 未保存指示(主题 2 全局 UX)---- */
+  .err { grid-column: 2; color: var(--bad); font-size: 11.5px; display: none; }
+  .row.err-on .err { display: block; }
+  input.field-error, select.field-error { border-color: var(--bad) !important; }
+  .chip.dirty { border-color: rgba(208,138,62,.6); color: var(--warn); }
+  .bar.dirty { border-top: 2px solid var(--warn); }
+  .bar.dirty #save { background: var(--warn); border-color: var(--warn); }
+
   /* ---- 底部操作条 ---- */
   .bar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
@@ -118,6 +126,7 @@
   <header>
     <div class="head-row">
       <h1>DeadlockLingua 设置</h1>
+      <span class="chip dirty" id="dirtyChip" style="visibility:hidden">● 未保存改动</span>
       <div class="chips" id="chips"></div>
     </div>
   </header>
@@ -130,7 +139,7 @@
 
   <form id="form" autocomplete="off"></form>
 
-  <div class="bar">
+  <div class="bar" id="bar">
     <button type="button" id="save">保存</button>
     <button type="button" class="ghost" id="reload">重新载入</button>
     <span id="status"></span>
@@ -234,6 +243,56 @@ const SPEC = [
 const MASK = "********";
 let serverCfg = null;
 let keyState = {};
+
+// ===== 主题 2 全局 UX:逐字段校验 + 未保存指示 + 保存状态区分 =====
+const URL_RE = /^https?:\/\/\S+$/i;
+// 逐字段校验规则(按 SPEC 点路径 key);返回 null=通过,字符串=错误提示
+const FIELD_CHECKS = [
+  ["openai.baseUrl", (v) => (v ? (URL_RE.test(v) ? null : "Base URL 须以 http:// 或 https:// 开头") : null)],
+  ["timeoutMs", (v) => (v === "" ? null : (Number(v) >= 100 ? null : "翻译超时至少 100ms"))],
+  ["ui.timeoutMs", (v) => (v === "" ? null : (Number(v) >= 100 ? null : "出站翻译超时至少 100ms"))],
+  ["ui.hudLingerSeconds", (v) => (v === "" ? null : (Number(v) >= 0 && Number(v) <= 60 ? null : "驻留时长须为 0–60 秒(0 = 不驻留)"))],
+  ["port", (v) => (v === "" ? null : (Number(v) >= 1 && Number(v) <= 65535 ? null : "桥端口须为 1–65535(改完需重启桥)"))],
+  ["overlay.fontSize", (v) => (v === "" ? null : (Number(v) >= 6 ? null : "字号至少 6"))],
+];
+function checkField(f, raw) {
+  for (const [k, fn] of FIELD_CHECKS) if (f.key === k) return fn(String(raw));
+  if (f.type === "int" && raw !== "" && isNaN(Number(raw))) return "须为数字";
+  if (f.type === "lang" && String(raw).trim() === "") return "语言不能为空";
+  return null;
+}
+function setRowError(row, main, msg) {
+  const errEl = row.querySelector(".err");
+  if (msg) {
+    row.classList.add("err-on");
+    if (errEl) errEl.textContent = "⚠ " + msg;
+    if (main) main.classList.add("field-error");
+  } else {
+    row.classList.remove("err-on");
+    if (errEl) errEl.textContent = "";
+    if (main) main.classList.remove("field-error");
+  }
+}
+// 保存失败后的重试提示区(与「保存中…/已保存/拦截」并列的状态区分)
+function saveStatus(msg, cls) { setStatus(msg, cls); }
+
+let savedSnapshot = "";
+let pageDirty = false;
+function formSnapshot() {
+  const snap = {};
+  SPEC.forEach((sec) => sec.fields.forEach((f) => {
+    const row = document.getElementById(idOf(f.key)).closest(".row");
+    snap[f.key] = JSON.stringify(readField(f, row));
+  }));
+  snap.__providers = JSON.stringify(serializeRows());
+  return JSON.stringify(snap);
+}
+function updateDirtyUI() {
+  pageDirty = savedSnapshot !== "" && formSnapshot() !== savedSnapshot;
+  document.getElementById("bar").classList.toggle("dirty", pageDirty);
+  document.getElementById("dirtyChip").style.visibility = pageDirty ? "" : "hidden";
+}
+function syncSnapshot() { savedSnapshot = formSnapshot(); updateDirtyUI(); }
 
 // ===== v2.3.0 多端点行式(OpenAI 兼容)=====
 const CAT_PRESETS = [
@@ -347,9 +406,22 @@ function buildProvEditor(r) {
   // 显示名称
   const ni = el("input", { id: "provName" + r.id }); ni.value = r.name; ni.placeholder = "显示名称,例:DeepSeek 主力";
   c.appendChild(el("p", { class: "hint", text: "显示名称" })); c.appendChild(ni);
-  // Base URL
+  // Base URL(逐字段校验:非空须 http(s))
   const bu = el("input", {}); bu.value = r.baseUrl; bu.placeholder = "Base URL,例:https://api.deepseek.com";
-  c.appendChild(el("p", { class: "hint", text: "Base URL" })); c.appendChild(bu);
+  const buErr = el("p", { class: "hint", text: "Base URL" });
+  c.appendChild(buErr); c.appendChild(bu);
+  const buErrEl = el("p", { class: "hint", style: "margin:-2px 0 6px;color:var(--bad)" }); buErrEl.style.display = "none";
+  c.appendChild(buErrEl);
+  const checkBu = () => {
+    r.baseUrl = bu.value.trim();
+    const bad = !!(r.baseUrl && !URL_RE.test(r.baseUrl));
+    buErrEl.style.display = bad ? "" : "none";
+    buErrEl.textContent = "Base URL 须以 http:// 或 https:// 开头";
+    bu.classList.toggle("field-error", bad);
+    provDirty = true;
+  };
+  bu.addEventListener("change", checkBu);
+  bu.addEventListener("input", () => { if (bu.value.trim() !== r.baseUrl) provDirty = true; });
   // 模型 + 获取可用模型
   const moRow = el("div", { class: "inline" });
   const mo = el("input", {}); mo.value = r.model; mo.placeholder = "模型,例:deepseek-chat";
@@ -440,7 +512,6 @@ function buildProvEditor(r) {
   c.appendChild(foot);
   // 字段回填
   ni.addEventListener("change", function () { r.name = ni.value.trim() || r.name; provDirty = true; });
-  bu.addEventListener("change", function () { r.baseUrl = bu.value.trim(); provDirty = true; });
   mo.addEventListener("change", function () { r.model = mo.value.trim(); provDirty = true; });
   return c;
 }
@@ -486,7 +557,9 @@ function buildProvAddCard() {
     const row2 = el("div", { class: "inline" });
     const go2 = el("button", { text: "添加", style: "padding:7px 16px" });
     go2.addEventListener("click", function () {
-      if (!bu.value.trim() || !mo.value.trim()) { setStatus("Base URL 和模型必填", "bad"); return; }
+      const buv = bu.value.trim();
+      if (!buv || !mo.value.trim()) { setStatus("Base URL 和模型必填", "bad"); return; }
+      if (!URL_RE.test(buv)) { setStatus("Base URL 须以 http:// 或 https:// 开头", "bad"); return; }
       const parts = (ky.value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
       provRows.push({
         id: newRowId(), name: nm.value.trim() || "自定义", builtin: false, baseUrl: bu.value.trim(), model: mo.value.trim(), enabled: true, lastTest: "",
@@ -671,6 +744,27 @@ function buildField(f) {
 
   row.appendChild(cell);
   if (f.hint) row.appendChild(el("div", { class: "hint", text: f.hint }));
+  // 逐字段校验占位行(有错才显示)
+  row.appendChild(el("div", { class: "err" }));
+  const main = row.querySelector("input, select");
+  if (main) {
+    const run = () => {
+      let raw;
+      if (f.type === "lang") {
+        const sel = row.querySelector("select");
+        const custom = row.querySelector('input[type="text"]');
+        raw = sel.value === "__custom" ? (custom.value || "").trim() : sel.value;
+      } else if (f.type === "secret" || f.type === "providers" || f.type === "bool") {
+        raw = "";
+      } else {
+        raw = main.value;
+      }
+      setRowError(row, main, checkField(f, raw));
+    };
+    main.addEventListener("input", run);
+    main.addEventListener("change", run);
+    main.addEventListener("blur", run);
+  }
   return row;
 }
 
@@ -773,13 +867,52 @@ async function load() {
     cloneServerRows();
     render();
     renderChips();
+    syncSnapshot();
     setStatus("已载入", "ok");
   } catch (e) {
     setStatus("载入失败:" + (e && e.message), "bad");
   }
 }
 
+// 保存前置校验:SPEC 字段逐行就地标红 + 多端点行 Base URL 非空须 http(s)
+function validateAll() {
+  let bad = 0;
+  SPEC.forEach((sec) => sec.fields.forEach((f) => {
+    const row = document.getElementById(idOf(f.key)).closest(".row");
+    const main = row.querySelector("input, select");
+    let raw;
+    if (f.type === "lang") {
+      const sel = row.querySelector("select");
+      const custom = row.querySelector('input[type="text"]');
+      raw = sel.value === "__custom" ? (custom.value || "").trim() : sel.value;
+    } else if (f.type === "secret" || f.type === "providers" || f.type === "bool") {
+      raw = "";
+    } else {
+      raw = main ? main.value : "";
+    }
+    const msg = checkField(f, raw);
+    setRowError(row, main, msg);
+    if (msg) bad += 1;
+  }));
+  const badRows = provRows.filter((r) => r.baseUrl && !URL_RE.test(r.baseUrl));
+  if (badRows.length) {
+    bad += badRows.length;
+    badRows.forEach((r) => { r.lastTest = "✕ Base URL 须以 http(s):// 开头"; });
+    provOpen = badRows[0].id;
+    renderProvSection();
+  }
+  return bad;
+}
+
 async function save() {
+  // 先校验:有错拦截,不产生任何网络请求(改动保留在页面,可就地修正后重试)
+  const bad = validateAll();
+  if (bad) {
+    saveStatus("保存已拦截: " + bad + " 处校验未通过,请先修正标红处(改动仍在页面)", "bad");
+    const first = document.querySelector(".row.err-on");
+    if (first) first.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
   const patch = {};
   let clearKey = false;
   SPEC.forEach((sec) => {
@@ -820,18 +953,39 @@ async function save() {
       deepl: !!(serverCfg.deepl && serverCfg.deepl.hasApiKey),
       google: !!(serverCfg.google && serverCfg.google.hasApiKey),
     };
+    const hadProv = provDirty;
     cloneServerRows();
     render();
     renderChips();
-    setStatus("已保存(游戏内下一条消息生效)" + (provDirty ? " · 端点列表已更新" : ""), "ok");
+    syncSnapshot();
+    setStatus("已保存(游戏内下一条消息生效)" + (hadProv ? " · 端点列表已更新" : ""), "ok");
   } catch (e) {
-    setStatus("保存失败:" + (e && e.message), "bad");
+    saveStatus("保存失败: " + (e && e.message) + " —— 改动仍在页面,点「保存」重试", "bad");
   } finally {
     document.getElementById("save").disabled = false;
+    updateDirtyUI();
   }
 }
 
 document.getElementById("save").addEventListener("click", save);
-document.getElementById("reload").addEventListener("click", load);
+document.getElementById("reload").addEventListener("click", function () {
+  if (pageDirty && !confirm("有未保存改动,重新载入会丢弃它们 —— 继续?")) return;
+  load();
+});
+// 输入即变脏:SPEC 字段监听 input/change;端点区任何触碰置 provDirty(快照对比自动反映)
+document.getElementById("form").addEventListener("input", function (e) {
+  if (e.target.closest && e.target.closest("#provRowsBox,#provAddBox")) provDirty = true;
+  updateDirtyUI();
+});
+document.getElementById("form").addEventListener("change", function (e) {
+  if (e.target.closest && e.target.closest("#provRowsBox,#provAddBox")) provDirty = true;
+  updateDirtyUI();
+});
+// 离开页面前警告(仅在确实变脏时弹)
+window.addEventListener("beforeunload", function (e) {
+  if (!pageDirty) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
 load();
 </script>

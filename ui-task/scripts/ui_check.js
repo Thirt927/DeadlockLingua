@@ -7,10 +7,11 @@
  *
  * 检查项：
  *  1. core/settings_page.html 存在且内联 <script> 通过语法检查
- *  2. 静态锚点 id（chips/form/save/reload/status）未被破坏
- *  3. SPEC 全部点路径 key 仍在页面中（字段覆盖没有缩水）
- *  4. API 契约标记：/api/v1/config 与 /api/v1/test（Key 测试入口 = 验收项）
- *  5. 桥在线（127.0.0.1:8791）时：GET /settings 返回 200 且含 form（离线自动跳过）
+ *  2. 静态锚点 id（chips/form/save/reload/status/bar/dirtyChip）未被破坏
+ *  3. 全局 UX 锚点（dirty 指示 / beforeunload / 逐字段校验 / 保存状态三分）
+ *  4. SPEC 全部点路径 key 仍在页面中（字段覆盖没有缩水）
+ *  5. API 契约标记：/api/v1/config 与 /api/v1/test（Key 测试入口 = 验收项）
+ *  6. 桥在线（127.0.0.1:8791）时：GET /settings 返回 200 且含 form（离线自动跳过）
  */
 "use strict";
 
@@ -47,9 +48,17 @@ ok("内联 <script> 语法", () => {
 });
 
 ok("静态锚点 id 完整", () => {
-  for (const id of ["chips", "form", "save", "reload", "status"]) {
+  for (const id of ["chips", "form", "save", "reload", "status", "bar", "dirtyChip"]) {
     if (!html.includes('id="' + id + '"')) throw new Error("缺少静态 id: " + id);
   }
+});
+
+ok("全局 UX 锚点（主题 2：dirty 指示 / beforeunload / 逐字段校验 / 保存状态区分）", () => {
+  if (!html.includes("beforeunload")) throw new Error("缺少 beforeunload 离开警告");
+  if (!html.includes("field-error")) throw new Error("缺少逐字段标红机制 (field-error)");
+  if (!html.includes("保存已拦截") || !html.includes("保存失败") || !html.includes("已保存")) throw new Error("保存状态三分(成功/失败/拦截)缺失");
+  if (!html.includes("function validateAll") || !html.includes("function updateDirtyUI")) throw new Error("validateAll/updateDirtyUI 缺失");
+  if (!html.includes("function formSnapshot")) throw new Error("dirty 快照对比缺失");
 });
 
 ok("SPEC 点路径 key 未缩水", () => {
