@@ -2256,4 +2256,24 @@ ode -e "JSON.parse(...)" 通过)。
 - **原因/效果**: 一个服务商能挂多个 Key(自动轮询躲限额)+ 多端点按序回退 + 失败 Key 自动冷却跳过/恢复回池;旧数据零迁移成本(首读自动包行);Key 只写,任何读口都只拿脱敏描述符。
 - **验证方式**: `node tests/providers.test.js` 9/9 通过;`node --check` 过 bridge_server/openai/config/lingua_chat;网页 `/settings` 行式端点分组;游戏内 /tr 服务商页端点列表行(需重启游戏)。
 - **是否需用户测试**: 是。需重启游戏 + 桥;网页设置页可见新端点分组;旧 DeepSeek Key 应自动出现在第 1 行。
-
+## 第百轮(2026-11-03): Web 设置页 Key 卡片 + 全局 UX(ui-task 主题 1/2,commit d08988b / 9b837c2)
+
+- **优化主题**:
+  1. 「服务商 Key 与端点」分组改 Key 卡片行:状态点(绿=已配/灰=未配,hasApiKey 数据驱动)、密码框默认隐藏 + 显示/隐藏切换、清空勾选保留;补回 legacy 单端点字段(openai.apiKey/baseUrl/model,保存后自动迁成端点列表第 1 行)。
+  2. 逐服务商「测试连通性」按钮:POST /api/v1/test 带 provider 参数(单测该家、不兜底、绕过词典缓存),结果就地显示 ✓耗时/✕错误(响应带 latencyMs)。
+  3. 全局 UX:未保存改动指示(输入即变脏 → 顶栏「● 未保存改动」chip + 底部操作条高亮 + 保存钮变色)、离开前 beforeunload 警告、逐字段就地校验(Base URL 必须 http(s)、端口 1–65535、翻译超时 ≥100ms、驻留 0–60s、字号 ≥6、端点行 Base URL 联动 lastTest 提示)、保存状态三分(已保存/保存失败可重试/保存已拦截——拦截不发请求、就地标红可修正重试)。
+- **改动文件**:
+  - core/settings_page.html(Key 卡片行/测试条/dirty 指示/校验/save 拦截与状态文案/save 时 openai 补丁覆盖 bug 修复)
+  - core/bridge_server.js(/api/v1/test provider 单测语义 + latencyMs)
+  - ui-task/scripts/ui_check.js(全局 UX 锚点 + 静态锚点补 bar/dirtyChip)
+  - ui-task/scripts/smoke_settings.js(新增:无浏览器冒烟 8 项,最小 DOM 桩 + 假数据,锁 dirty/校验/拦截/{config} 包装语义)
+- **原因/效果**:
+  - 网页侧补上「测试 Key 是否可用」入口(原先只有游戏内面板有「测试」按钮,网页缺);假 Key 时能就地看到失败原因。
+  - 保存从「一个全局按钮 + 一行字」升级为 有脏态指示/有离开警告/有逐字段校验/有成功失败拦截三态 —— 误操作与静默保存被挡在提交之前。
+  - save() 原先 provDirty 时整对象覆盖 patch.openai 会丢写 legacy 字段,改为合并(由 tests/config.test.js 语义护栏覆盖)。
+- **验证方式**:
+  - node tests/config.test.js 16/0 + tests/providers.test.js 9/0 + tests/dictionary.test.js 11/0 全绿(断言未改)。
+  - node ui-task/scripts/ui_check.js PASS 7 / FAIL 0(含 /api/v1/test 引用、全局 UX 锚点、桥在线 /settings 冒烟 200)。
+  - node ui-task/scripts/smoke_settings.js PASS 8 / FAIL 0(载入/改脏复原/逐字段规则/保存拦截不发 POST/合法保存 {config} 包装 + dirty 复位/失败文案 + dirty 保持/端点行 Base URL 计入)。
+- **是否需用户测试**:
+  - 是(仅浏览器侧,不动游戏):重启桥(桥端页面缓存,见 ui-task/OPEN_QUESTIONS Q5)后打开 http://127.0.0.1:8791/settings —— 看 Key 卡片行状态点、显示/隐藏、各服务商「测试连通性」按钮、改任意字段后顶栏「未保存改动」与操作条高亮、故意填坏端口/ Base URL 点保存应被拦截并标红、关页前弹 beforeunload。
