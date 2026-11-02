@@ -66,3 +66,6 @@ config/certs/
 *.pfx
 *.pass
 *.cer
+
+# Ralph loop runner state (not committed)
+.ralph-runner/
