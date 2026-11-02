@@ -31,4 +31,10 @@
 - `.gitignore` 补 `DeployLinger.bat`（本机部署脚本含 E:/F: 绝对路径,§8 不入库；git check-ignore 确认生效）。
 - 压缩本文件旧条目(0–2 轮合并),控制长度。
 验证：tests 16/0+9/0+11/0；ui_check PASS 7/FAIL 0；smoke PASS 8/FAIL 0；`git status` 无未提交 ui 改动(本轮 commit 后)。
-下一步：用户侧实机验证(Q2 重启游戏 / Q5 重启桥)——循环内已无剩余主题；若用户反馈尺寸异常,按 Q6 的 HYPOTHESIS 复核 CSS 级联。
+
+## 第 6 轮（主题 5 终检复验, 2026-11-03）
+做了什么：
+- 5 条 Completion 逐项取证复验：①tests 16/0+9/0+11/0 全绿；②**临时起桥**(25s timeout 守护)后 `/settings` 冒烟 200,ui_check 全项 **PASS 7/FAIL 0**(含「页面引用 /api/v1/test」项),验证后已杀桥(8792 bridge_https 子进程一并退出)；③`ui-task/OPEN_QUESTIONS.md` 在位：P0 仅 Q1 且已裁决、P1 无、P2(Q2/Q3/Q4/Q5/Q6/Q7)不阻塞；④`docs/ui/ui-redesign-report.md` + OPTIMIZATION_LOG 第百轮/百零一轮条目在位；⑤`git status` 干净。
+- 桥日志时间戳确认为 UTC(北京-8),与 AGENTS 注记一致。
+验证：同上五条；日志 `logs/bridge_iter_test.log`(gitignored)记录本次起桥无 error。
+下一步：无剩余主题。用户侧收尾：重启游戏验 v2.3.0 面板(Q2)、重启桥看 /settings(Q5)；若尺寸异常按 Q6 HYPOTHESIS 复核 CSS 级联。
