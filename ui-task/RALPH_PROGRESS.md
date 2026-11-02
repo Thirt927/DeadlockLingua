@@ -2,8 +2,6 @@
 
 > 每轮结束追加一节（做了什么 / 验证了什么 / 下一步 / 已知风险）。4096 字符上限，写满就压缩旧条目。
 
-## 第 0–2 轮（脚手架 + Key 卡片 + Q1 裁决，2026-11-03，已压缩）
-- ui-task/ 脚手架；Q1 裁决=生效路径 BabelTower-fork（lingua 是沙箱副本）；主题 1 落地（Key 卡片 + 测试入口 + openai 补丁 bug）commit d08988b；Q5 桥页面缓存记账。
 
 ## 第 3 轮（主题 2 Web 全局 UX，2026-11-03，commit 9b837c2）
 做了什么：
@@ -12,7 +10,7 @@
 - `docs/OPTIMIZATION_LOG.md` 第百轮条目（主题 1+2 合并记账）。
 验证：tests 16/0+9/0+11/0；ui_check PASS 7/FAIL 0（/settings 冒烟 200）；smoke PASS 8/0。
 
-## 第 4 轮（主题 3 游戏内 /tr 面板审计 + VPK 重建部署，2026-11-03）
+## 第 4 轮（主题 3 游戏内 /tr 面板审计 + VPK 重建部署，2026-11-03，commit d879ffc）
 做了什么：
 - 审计 `mod/panorama/layout/chat.xml` + `styles/lingua_chat.css` 对 `docs/ui/settings-mockups-v1.html` 优化稿：左导航/金色/轨道开关/分段/服务商卡片/页脚右下角关闭（ESC 版「完成并关闭」、/tr 版右下叉号 X）全部在位；/tr 紧凑版 LCTChatMode=顶部分段+紧凑行+隐藏右上 X，也全部在位。主题 3 的**结构落地在 10-26~11-01 实机迭代中已完成**（第 86/87 版 + v2.2.0/v2.2.1 + v2.3.0），本轮无代码改动。
 - 发现部署滞后：addons 里 `pak22_dir.vpk` 停在 11-01（v2.2.1，432066B），而 v2.3.0（多端点服务商行式 LCTOaiListCard）源码 11-02 改了 mod/ 但**只编译了 dist/pak01 未部署**。本轮已 `build.ps1`（7 文件全 ok）→ 改名 `dist/pak22_dir.vpk` → 部署到 addons（427910B，11-03 02:09）。addons 无旧 pak01_dir.vpk（符合 AGENTS §3）。
@@ -26,3 +24,11 @@
 - 用户侧：重启游戏验证 v2.3.0 面板（右下叉号/端点列表卡/尺寸 640×520）；重启桥看 Web 页（Q5）。
 已知风险：
 - CSS 级联（同选择器靠后者胜）是**推断**（HYPOTHESIS）：v86 800×620 块为死规则的前提；若引擎实际是「首个命中胜」则现尺寸=800×620，Q6 需要实机截图裁决。两轮前 v2.2.1 的实机截图未见异常，暂维持不动。
+## 第 5 轮（主题 4 报告 + 主题 5 终检, 2026-11-03）
+做了什么：
+- 写 `docs/ui/ui-redesign-report.md`（界面 A：Key 卡片+全局 UX 现状/决策/文件/证据；界面 B：mockups-v1 逐项审计表 + 部署滞后修复 + Q6 尺寸裁决（级联=HYPOTHESIS）+ Q2 用户重启说明；OPEN_QUESTIONS 终态盘点：P0 已裁决、P1 无、P2 五项可留）。
+- `docs/OPTIMIZATION_LOG.md` 追加第百零一轮条目（主题 3+4）。
+- `.gitignore` 补 `DeployLinger.bat`（本机部署脚本含 E:/F: 绝对路径,§8 不入库；git check-ignore 确认生效）。
+- 压缩本文件旧条目(0–2 轮合并),控制长度。
+验证：tests 16/0+9/0+11/0；ui_check PASS 7/FAIL 0；smoke PASS 8/FAIL 0；`git status` 无未提交 ui 改动(本轮 commit 后)。
+下一步：用户侧实机验证(Q2 重启游戏 / Q5 重启桥)——循环内已无剩余主题；若用户反馈尺寸异常,按 Q6 的 HYPOTHESIS 复核 CSS 级联。

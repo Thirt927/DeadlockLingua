@@ -36,6 +36,7 @@ config/dictionary.json.bak
 
 # 本机专用脚本(含绝对路径,不入库)
 scripts/babel_bridge_autostart.vbs
+DeployLinger.bat
 
 # 本地保留的开发文档(不入库)
 OPTIMIZATION_REPORT.md

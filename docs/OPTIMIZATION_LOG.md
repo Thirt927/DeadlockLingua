@@ -2256,7 +2256,8 @@ ode -e "JSON.parse(...)" 通过)。
 - **原因/效果**: 一个服务商能挂多个 Key(自动轮询躲限额)+ 多端点按序回退 + 失败 Key 自动冷却跳过/恢复回池;旧数据零迁移成本(首读自动包行);Key 只写,任何读口都只拿脱敏描述符。
 - **验证方式**: `node tests/providers.test.js` 9/9 通过;`node --check` 过 bridge_server/openai/config/lingua_chat;网页 `/settings` 行式端点分组;游戏内 /tr 服务商页端点列表行(需重启游戏)。
 - **是否需用户测试**: 是。需重启游戏 + 桥;网页设置页可见新端点分组;旧 DeepSeek Key 应自动出现在第 1 行。
-## 第百轮(2026-11-03): Web 设置页 Key 卡片 + 全局 UX(ui-task 主题 1/2,commit d08988b / 9b837c2)
+
+## 第百轮(2026-11-03): Web 设置页 Key 卡片 + 全局 UX(ui-task 主题 1/2,commit d08988b / 9b837c2)
 
 - **优化主题**:
   1. 「服务商 Key 与端点」分组改 Key 卡片行:状态点(绿=已配/灰=未配,hasApiKey 数据驱动)、密码框默认隐藏 + 显示/隐藏切换、清空勾选保留;补回 legacy 单端点字段(openai.apiKey/baseUrl/model,保存后自动迁成端点列表第 1 行)。
@@ -2277,3 +2278,14 @@ ode -e "JSON.parse(...)" 通过)。
   - node ui-task/scripts/smoke_settings.js PASS 8 / FAIL 0(载入/改脏复原/逐字段规则/保存拦截不发 POST/合法保存 {config} 包装 + dirty 复位/失败文案 + dirty 保持/端点行 Base URL 计入)。
 - **是否需用户测试**:
   - 是(仅浏览器侧,不动游戏):重启桥(桥端页面缓存,见 ui-task/OPEN_QUESTIONS Q5)后打开 http://127.0.0.1:8791/settings —— 看 Key 卡片行状态点、显示/隐藏、各服务商「测试连通性」按钮、改任意字段后顶栏「未保存改动」与操作条高亮、故意填坏端口/ Base URL 点保存应被拦截并标红、关页前弹 beforeunload。
+## 第一百零一轮(2026-11-03): 主题3 面板审计+部署滞后修复 / 主题4 报告与记账(ui-task,commit d879ffc + 本轮)
+
+- **优化主题**: 游戏内 /tr 面板对照 `docs/ui/settings-mockups-v1.html` 优化稿逐项审计(结构已在 10-26~11-01 实机迭代落地,本轮无代码改动);发现并修复**部署滞后**——addons 里 pak22 停在 v2.2.1(432066B,11-01),v2.3.0 源码(11-02 改 mod/)未上机;并产出 `docs/ui/ui-redesign-report.md` 总报告(界面 A/B:现状问题/设计决策/改动文件/验证证据 + Q6 尺寸裁决 + Q4 legacy 弱化说明)。
+- **改动文件**:
+  - 部署: `scripts/build.ps1` 重建(7 文件全 ok)→ 产物改名 `dist/pak22_dir.vpk` → 部署到 Deadlock addons(427910B,与 dist 同尺寸);addons 无旧 pak01_dir.vpk(符合 AGENTS §3)。
+  - `docs/ui/ui-redesign-report.md`(新增,本报告)。
+  - `ui-task/OPEN_QUESTIONS.md`: 新增 Q6(AGENTS 面板尺寸笔记过期,现行 /tr 640×520 + ESC 840×600 为 v2.2.0/v2.2.1 实机反馈驱动值,裁决维持不回退;v86 800×620 CSS 块为死规则,级联语义标 HYPOTHESIS)与 Q7(lingua 沙箱旧 settings_page 副本不同步)。
+  - 本轮: `.gitignore` 补 `DeployLinger.bat`(本机部署脚本,含 E:/F: 绝对路径,按 AGENTS §8 不入库)。
+- **原因/效果**: addons 上的游戏内面板从 v2.2.1 追平到 v2.3.0(多端点服务商行式 `LCTOaiListCard`、顶栏气泡驻留等 11-02 的改动真正上机);审计确认左导航/金色/轨道开关/分段/服务商卡片/右下角关闭(ESC 版「完成并关闭」、/tr 版叉号 X)/LCTChatMode 紧凑版全部在位,无需新改 CSS。
+- **验证方式**: `node --check lingua_chat.js` OK;`scripts/lingua_chat_simtest.js` PASS 70/0;`build.ps1` 7/7 ok;dist 与 addons 的 pak22 同 427910B;tests 16/0+9/0+11/0;ui_check PASS 7/FAIL 0。
+- **是否需用户测试**: 是。①重启 Deadlock(带 -condebug)验 /tr 面板 v2.3.0(右下叉号/端点列表卡/尺寸 640×520、ESC 840×600);②重启桥后浏览器打开 /settings 看 Web 页新版(桥端页面缓存,Q5)。
