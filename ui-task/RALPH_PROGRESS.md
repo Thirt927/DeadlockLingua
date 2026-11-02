@@ -2,26 +2,27 @@
 
 > 每轮结束追加一节（做了什么 / 验证了什么 / 下一步 / 已知风险）。4096 字符上限，写满就压缩旧条目。
 
-## 第 0–1 轮（脚手架 + Key 卡片，2026-11-03，已压缩）
-- ui-task/ 脚手架（RALPH.md、ui_check.js、design-brief、OPEN_QUESTIONS）；Q1 裁决=生效路径 BabelTower-fork。
-- 主题 1 落地（commit d08988b）：Key 卡片行（状态点/显示隐藏/清空 + legacy openai 字段）+ buildTestStrip() 逐服务商 POST /api/v1/test（响应加 latencyMs）+ save() openai 补丁覆盖 bug 修复；补 tests/dictionary.test.js；修 config.test.js 语法。
-
-## 第 2 轮（Q1 裁决记账，2026-11-03）
-- OPEN_QUESTIONS.md：Q1 已裁决（mod/panorama + core/ 为生效路径，lingua-refactor/lingua 是沙箱副本）；新增 Q5 桥页面缓存（改页要重启桥才在浏览器看到）。无 P0/P1 未决。
+## 第 0–2 轮（脚手架 + Key 卡片 + Q1 裁决，2026-11-03，已压缩）
+- ui-task/ 脚手架；Q1 裁决=生效路径 BabelTower-fork（lingua 是沙箱副本）；主题 1 落地（Key 卡片 + 测试入口 + openai 补丁 bug）commit d08988b；Q5 桥页面缓存记账。
 
 ## 第 3 轮（主题 2 Web 全局 UX，2026-11-03，commit 9b837c2）
 做了什么：
-- `core/settings_page.html`：①dirty 指示——`formSnapshot()` 全表单+端点行快照对比，输入即变脏（端点区 input/change 委托置 provDirty），顶栏新增 `#dirtyChip`「● 未保存改动」+ `.bar.dirty` 操作条高亮、保存钮转警示色；②`beforeunload` 仅在确实变脏时警告；「重新载入」变脏时 confirm；③逐字段就地校验 `checkField`（openai.baseUrl/端点行 Base URL 必须 http(s)、port 1–65535、超时 ≥100ms、驻留 0–60s、字号 ≥6、lang 非空），`setRowError` 行内标红 + `.err` 提示行；`validateAll()` 保存前置拦截（不发请求、就地标红、滚到首错、坏端点行自动展开并写 lastTest）；④保存状态三分：保存中… / 已保存(ok) / 保存失败——可重试(bad) / 保存已拦截(bad，N 处未通过)；修原「已保存·端点列表已更新」suffix 在 cloneServerRows 后才读 provDirty 恒假的 bug（改 hadProv 提前取值）。
-- `ui-task/scripts/ui_check.js`：加「全局 UX 锚点」验收项（beforeunload/field-error/validateAll/updateDirtyUI/formSnapshot/状态三分文案/新静态 id bar+dirtyChip）→ 现 7 项。
-- 新增 `ui-task/scripts/smoke_settings.js`：无浏览器冒烟（vm + 最小 DOM 桩 + 全假数据 8 项）——载入后不脏/改脏复原/URL 规则/边界/保存拦截不发 POST/{config} 包装+dirty 复位/失败文案+dirty 保持/坏端点行计入。坑：桩的 comma-selector 只取第一段、closest 不查自身、style 被 setAttribute 换字符串，三处都修过。
-- `docs/OPTIMIZATION_LOG.md` 追加第百轮条目（主题 1+2 合并记账，AGENTS.md §6）。
+- `core/settings_page.html`：dirty 指示（全表单快照+顶栏 `#dirtyChip`+操作条高亮）、beforeunload 变脏才警告、逐字段就地校验（Base URL http(s)/port/超时/驻留/字号边界）保存前拦截、保存状态三分（已保存/保存失败可重试/保存已拦截）；修 hadProv 时机 bug。
+- `ui-task/scripts/ui_check.js` 加「全局 UX 锚点」验收项（现 7 项）；新增 `ui-task/scripts/smoke_settings.js` 无浏览器冒烟 8 项（假数据）锁行为。
+- `docs/OPTIMIZATION_LOG.md` 第百轮条目（主题 1+2 合并记账）。
+验证：tests 16/0+9/0+11/0；ui_check PASS 7/FAIL 0（/settings 冒烟 200）；smoke PASS 8/0。
+
+## 第 4 轮（主题 3 游戏内 /tr 面板审计 + VPK 重建部署，2026-11-03）
+做了什么：
+- 审计 `mod/panorama/layout/chat.xml` + `styles/lingua_chat.css` 对 `docs/ui/settings-mockups-v1.html` 优化稿：左导航/金色/轨道开关/分段/服务商卡片/页脚右下角关闭（ESC 版「完成并关闭」、/tr 版右下叉号 X）全部在位；/tr 紧凑版 LCTChatMode=顶部分段+紧凑行+隐藏右上 X，也全部在位。主题 3 的**结构落地在 10-26~11-01 实机迭代中已完成**（第 86/87 版 + v2.2.0/v2.2.1 + v2.3.0），本轮无代码改动。
+- 发现部署滞后：addons 里 `pak22_dir.vpk` 停在 11-01（v2.2.1，432066B），而 v2.3.0（多端点服务商行式 LCTOaiListCard）源码 11-02 改了 mod/ 但**只编译了 dist/pak01 未部署**。本轮已 `build.ps1`（7 文件全 ok）→ 改名 `dist/pak22_dir.vpk` → 部署到 addons（427910B，11-03 02:09）。addons 无旧 pak01_dir.vpk（符合 AGENTS §3）。
+- OPEN_QUESTIONS 新增 Q6（AGENTS 面板尺寸笔记已过期：现行 /tr 640×520 + ESC 840×600 是 v2.2.0/v2.2.1 实机反馈驱动值，比 AGENTS 的 600×480/800×620 更晚，裁决维持现值不回退；CSS 里 v86 800×620 块被后段 840×600 块整条覆盖=死规则，不动）+ Q7（lingua 沙箱里未跟踪的旧 settings_page.html 不在范围，不同步）。
 验证：
-- tests 三套 16/0+9/0+11/0 全绿（断言未改）；ui_check PASS 7/FAIL 0（桥在线 /settings 冒烟 200）；smoke_settings PASS 8/FAIL 0。
+- `node --check lingua_chat.js` OK；`scripts/lingua_chat_simtest.js` PASS 70/0；build.ps1 7/7 ok；VPK 已部署（dist 与 addons 同 427910B）。
+- tests 16/0+9/0+11/0；ui_check PASS 7/FAIL 0（在 BabelTower-fork 里复跑）。
 下一步：
-- 主题 3 游戏内 /tr 面板：按 `docs/ui/settings-mockups-v1.html` 优化稿 + AGENTS.md 视觉规范铁律（800×620 ESC / 600×480 /tr 紧凑、左导航、金色、右下角关闭、禁两栏布局）改 mod/panorama，重建 VPK 改名 pak22 部署（不重启游戏，报告注明）；
-- 主题 4 报告 `docs/ui/ui-redesign-report.md`（OPTIMIZATION_LOG 已有第百轮条目，报告可引用）；
-- 用户侧：重启桥看 Web 页 Key 卡片 + 全局 UX；主题 3 落地后重启游戏验证。
+- 主题 4：写 `docs/ui/ui-redesign-report.md`（界面 A：Key 卡片+全局 UX；界面 B：审计结论+部署滞后修复；含 Q6 尺寸裁决说明）+ OPTIMIZATION_LOG 追加条目；提交。
+- 主题 5 终检：5 条 Completion 逐项取证（注意 OPEN_QUESTIONS 无 P0/P1；P2 可留）。
+- 用户侧：重启游戏验证 v2.3.0 面板（右下叉号/端点列表卡/尺寸 640×520）；重启桥看 Web 页（Q5）。
 已知风险：
-- 桥页面缓存（Q5）：浏览器验证需重启桥；
-- 端点区编辑卡 ni/mo 仅在 change 时落值（input 只置 provDirty）——变脏粒度=失焦，可接受；
-- legacy openai 字段与端点行并存，打码「********」= 不覆盖原值语义由 config.test.js 锁定。
+- CSS 级联（同选择器靠后者胜）是**推断**（HYPOTHESIS）：v86 800×620 块为死规则的前提；若引擎实际是「首个命中胜」则现尺寸=800×620，Q6 需要实机截图裁决。两轮前 v2.2.1 的实机截图未见异常，暂维持不动。
