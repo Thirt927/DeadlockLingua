@@ -177,6 +177,10 @@ const SPEC = [
     { key: "microsoft.region", label: "Microsoft 区域", type: "text", placeholder: "如 eastasia" },
     { key: "deepl.apiKey", label: "DeepL Key", type: "secret" },
     { key: "google.apiKey", label: "Google Cloud Key", type: "secret" },
+    { key: "openai.apiKey", label: "OpenAI 兼容 Key（legacy 单端点）", type: "secret",
+      hint: "旧版单端点配置：保存后读回时自动迁成下方「OpenAI 兼容端点」的第 1 行；新配置建议直接用端点卡片" },
+    { key: "openai.baseUrl", label: "OpenAI 兼容 Base URL（legacy）", type: "text", placeholder: "如 https://api.deepseek.com" },
+    { key: "openai.model", label: "OpenAI 兼容模型（legacy）", type: "text", placeholder: "如 deepseek-chat" },
   ]},
   { group: "游戏内显示", open: true, tag: "也可在游戏内 /tr 改", fields: [
     { key: "ui.enabled", label: "启用翻译", type: "bool" },
@@ -521,6 +525,55 @@ const el = (t, a, kids) => {
 };
 const idOf = (k) => "f_" + k.replace(/\./g, "_");
 
+// 「测试连通性」入口(POST /api/v1/test,带 provider 参数 = 单测该服务商,不兜底、绕过词典/缓存),
+// 成功/失败/耗时就地显示在按钮旁。页面里未保存的 Key 不会被测(桥端读盘上配置),先保存再测。
+function buildTestStrip() {
+  const box = el("div", { style: "margin-top:10px;border-top:1px dashed var(--line);padding-top:10px" });
+  const head = el("div", { class: "row" });
+  const lab = el("div", { class: "lab" });
+  lab.appendChild(el("span", { text: "测试连通性" }));
+  lab.appendChild(el("small", { class: "fieldname", text: "POST /api/v1/test" }));
+  head.appendChild(lab);
+  const btns = el("div", { class: "inline" });
+  PROVIDERS.forEach((p) => {
+    const b = el("button", { text: p === "bing" ? "Bing" : p, class: "ghost" });
+    b.style.cssText = "padding:4px 10px;font-size:12px";
+    const out = el("span", { class: "hint" });
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      out.textContent = "测试中…";
+      out.style.color = "var(--dim)";
+      const t0 = Date.now();
+      fetch("/api/v1/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: p }) })
+        .then((r) => r.json())
+        .then((j) => {
+          b.disabled = false;
+          const ms = (j && typeof j.latencyMs === "number") ? j.latencyMs : Date.now() - t0;
+          if (j && j.ok) {
+            out.textContent = "✓ " + ms + "ms" + (j.translation ? " · \"" + String(j.translation).slice(0, 20) + "\"" : "");
+            out.style.color = "var(--ok)";
+            setStatus("连通性测试「" + p + "」通过 · " + ms + "ms", "ok");
+          } else {
+            out.textContent = "✕ " + ((j && j.error) || "测试失败");
+            out.style.color = "var(--bad)";
+            setStatus("连通性测试「" + p + "」失败: " + ((j && j.error) || "未知"), "bad");
+          }
+        })
+        .catch((e) => {
+          b.disabled = false;
+          out.textContent = "✕ 桥不可达(" + ((e && e.message) || "网络错误") + ")";
+          out.style.color = "var(--bad)";
+        });
+    });
+    btns.appendChild(b);
+    btns.appendChild(out);
+  });
+  head.appendChild(btns);
+  box.appendChild(head);
+  box.appendChild(el("p", { class: "hint", text: "逐个服务商单独测试(不兜底、绕过词典/缓存,示例文本 \"hello\")——测的是这一家的 Key 是否可用;Bing 免 Key,恒为兜底链末位。" }));
+  return box;
+}
+
 // ---- 单个字段 ----
 function buildField(f) {
   const row = el("div", { class: "row" });
@@ -578,12 +631,24 @@ function buildField(f) {
     cell.__providers = true;
 
   } else if (f.type === "secret") {
+    // Key 卡片行:状态点(绿=已配 Key,灰=未配)+ 密码框(默认隐藏)+ 显示/隐藏切换 + 清空勾选
     const box = el("div", { class: "inline" });
-    const inp = el("input", { type: "text", id: id, placeholder: "（未设置）" });
+    const prov = f.key.split(".")[0];
+    const dot = el("span", { style: "width:9px;height:9px;border-radius:50%;flex:none;background:" + (keyState[prov] ? "var(--ok)" : "var(--line)") });
+    dot.title = keyState[prov] ? "已配置 Key" : "未配置 Key";
+    const inp = el("input", { type: "password", id: id, placeholder: "（未设置）" });
     inp.value = cur || "";
+    inp.style.minWidth = "150px";
+    const eye = el("button", { text: "显示", class: "ghost", title: "显示/隐藏 Key" });
+    eye.style.cssText = "padding:2px 8px;font-size:12px";
+    eye.addEventListener("click", function () {
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      eye.textContent = show ? "隐藏" : "显示";
+    });
     const cb = el("input", { type: "checkbox", id: id + "_clear", title: "清空这个 Key" });
     const lb = el("label", { for: id + "_clear", text: "清空", style: "color:var(--dim);white-space:nowrap;cursor:pointer" });
-    box.appendChild(inp); box.appendChild(cb); box.appendChild(lb);
+    box.appendChild(dot); box.appendChild(inp); box.appendChild(eye); box.appendChild(cb); box.appendChild(lb);
     cell = box;
     cell.__secret = { inp, cb };
 
@@ -612,7 +677,7 @@ function buildField(f) {
 function readField(f, row) {
   if (f.type === "bool") return row.querySelector('input[type=checkbox]').checked;
   if (f.type === "secret") {
-    const inp = row.querySelector('input[type="text"]');
+    const inp = row.querySelector('input[type="password"], input[type="text"]');
     const clr = row.querySelector('input[type=checkbox]');
     if (clr && clr.checked) return { clear: true };
     return { value: inp ? inp.value : "" };
@@ -647,6 +712,7 @@ function render() {
     d.appendChild(sum);
     const body = el("div", { class: "gbody" });
     sec.fields.forEach((f) => body.appendChild(buildField(f)));
+    if (sec.group === "服务商 Key 与端点") body.appendChild(buildTestStrip());
     d.appendChild(body);
     form.appendChild(d);
     if (sec.group === "服务商 Key 与端点") form.appendChild(buildProvidersSection());
@@ -729,7 +795,8 @@ async function save() {
     });
   });
   // v2.3.0 多端点:有改动才下发(完整重写形态,Key 只写语义)
-  if (provDirty) patch.openai = { providers: serializeRows() };
+  // 与 legacy openai 字段(apiKey/baseUrl/model)同存于一个 patch.openai,合并而非覆盖
+  if (provDirty) patch.openai = Object.assign({}, patch.openai, { providers: serializeRows() });
   if (clearKey) {
     patch.clearApiKey = true;
     patch.apiKey = "";

@@ -5,7 +5,7 @@
 //      - 页面在同源下调用 /api/v1/* ,再把结果写回 document.title 供 Panorama 轮询读取
 //   2. 提供受限 API:
 //      - POST /api/v1/translate  翻译一段文本
-//      - POST /api/v1/test       用当前配置测试连通性
+//      - POST /api/v1/test       用当前配置测试连通性(可选 provider 参数=只测该服务商,不兜底)
 //      - GET  /api/v1/config     读取配置(apiKey 打码)
 //      - POST /api/v1/config     保存配置(支持打码回传)
 //      - GET  /api/v1/health     健康检查
@@ -739,12 +739,13 @@ async function runTranslate(cfg, payload) {
   if (text.length > MAX_TEXT_CHARS) throw Object.assign(new Error("文本过长"), { status: 400 });
 
   // 词典直译优先:短词/常用语不走在线翻译,结果稳定(修复 gg 等短词译文=原文的抖动)
-  const dictHit = dictionary.lookup(text, payload.targetLanguage || cfg.defaults.targetLanguage || "zh-Hans");
+  // skipCache(连通性测试):词典/缓存都会让"测试通过"不经过服务商,必须绕过
+  const dictHit = payload.skipCache ? null : dictionary.lookup(text, payload.targetLanguage || cfg.defaults.targetLanguage || "zh-Hans");
   if (dictHit) return dictHit;
 
   // 缓存命中:同文本直接返回上次结果(词典未覆盖的长句/短语重复出现时,零网络延迟)
   const targetLang = payload.targetLanguage || cfg.defaults.targetLanguage || "zh-Hans";
-  const cached = transCacheGet(text, targetLang);
+  const cached = payload.skipCache ? null : transCacheGet(text, targetLang);
   if (cached) {
     log("info", "cache hit: " + String(text).slice(0, 60).replace(/\s+/g, " "));
     return { translation: cached.translation, detectedLanguage: cached.detectedLanguage, viaCache: true };
@@ -786,9 +787,14 @@ async function runTranslate(cfg, payload) {
   }
 
   // 回退链:按配置依次尝试备用服务商(只尝试已配置 Key 的,避免连环失败浪费时间)
-  const fallbacks = Array.isArray(cfg.fallbackProviders) ? cfg.fallbackProviders.slice() : [];
-  // Bing 免 Key 恒兜底:回退链末尾隐式补 bing(主服务商本身是 bing 时不重复)
-  if (provider.id !== "bing" && fallbacks.indexOf("bing") === -1) fallbacks.push("bing");
+  // noFallback(指定服务商的连通性测试):主服务商失败就如实报错,不回退兜底
+  // 否则"测试 Google 失败但 bing 兜底成功"会误报该服务商可用
+  let fallbacks = Array.isArray(cfg.fallbackProviders) ? cfg.fallbackProviders.slice() : [];
+  if (payload.noFallback) fallbacks = [];
+  else {
+    // Bing 免 Key 恒兜底:回退链末尾隐式补 bing(主服务商本身是 bing 时不重复)
+    if (provider.id !== "bing" && fallbacks.indexOf("bing") === -1) fallbacks.push("bing");
+  }
   for (const pid of fallbacks) {
     if (pid === provider.id) continue;
     const fb = providerRegistry.getProvider(pid);
@@ -1029,18 +1035,27 @@ async function handleApi(req, res, url, bodyObj) {
 
   if (p === "/api/v1/test" && (req.method === "POST" || req.method === "GET")) {
     const cfg = configStore.load();
-    const tBody = bodyFromRequest(url, bodyObj);
+    const tBody = bodyFromRequest(url, bodyObj) || {};
+    // 网页设置页 Key 卡片「测试连通性」:带 provider 参数 = 只测该服务商(不兜底、不碰词典/缓存,
+    // 如实报告这一家是否可用);不带参数 = 沿用旧行为(当前主服务商 + 回退链)
+    const explicitProvider = (typeof tBody.provider === "string" && tBody.provider) ||
+      url.searchParams.get("provider") || undefined;
+    const t0 = Date.now();
     try {
       const result = await runTranslate(cfg, {
-        text: (tBody && tBody.text) || "hello",
-        targetLanguage: (tBody && tBody.targetLanguage) || "zh-Hans",
-        sourceLanguage: (tBody && tBody.sourceLanguage) || "auto",
+        text: tBody.text || "hello",
+        targetLanguage: tBody.targetLanguage || "zh-Hans",
+        sourceLanguage: tBody.sourceLanguage || "auto",
+        provider: explicitProvider,
+        noFallback: !!explicitProvider,
+        skipCache: !!explicitProvider,
       });
-      log("info", "test ok");
-      sendJson(res, 200, { ok: true, translation: result.translation, message: "连接成功" });
+      log("info", "test ok" + (explicitProvider ? " (provider=" + explicitProvider + ")" : ""));
+      // latencyMs = 该次 runTranslate 全链路耗时(网页设置页 Key 卡片就地显示用;服务端计时更准)
+      sendJson(res, 200, { ok: true, translation: result.translation, message: "连接成功", latencyMs: Date.now() - t0 });
     } catch (e) {
       log("warn", "test failed: " + (e && e.message ? e.message : String(e)));
-      sendJson(res, 200, { ok: false, error: (e && e.message) || "unknown_error" });
+      sendJson(res, 200, { ok: false, error: (e && e.message) || "unknown_error", latencyMs: Date.now() - t0 });
     }
     return;
   }
