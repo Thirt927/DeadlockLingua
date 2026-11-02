@@ -1,0 +1,44 @@
+﻿{
+    "ts":  "2026-11-03 02:50:50",
+    "q":  "Q5",
+    "bridgeMode":  "temporary",
+    "bridgePid":  30052,
+    "smoke":  {
+                  "status":  200,
+                  "hasForm":  true,
+                  "pageBytes":  46386,
+                  "error":  ""
+              },
+    "uiCheck":  {
+                    "exit":  0,
+                    "lines":  [
+                                  "  ok   settings_page.html 存在",
+                                  "  ok   内联 \u003cscript\u003e 语法",
+                                  "  ok   静态锚点 id 完整",
+                                  "  ok   全局 UX 锚点（主题 2：dirty 指示 / beforeunload / 逐字段校验 / 保存状态区分）",
+                                  "  ok   SPEC 点路径 key 未缩水",
+                                  "  ok   API 契约标记（/api/v1/config 与 /api/v1/test）",
+                                  "  ok   GET /settings 返回 200 且含 form",
+                                  "ui_check: PASS 7 / FAIL 0"
+                              ]
+                },
+    "killed":  {
+                   "pid":  30052,
+                   "children":  [
+                                    {
+                                        "pid":  972,
+                                        "name":  "conhost.exe"
+                                    },
+                                    {
+                                        "pid":  13060,
+                                        "name":  "node.exe"
+                                    }
+                                ],
+                   "residual":  [
+
+                                ],
+                   "port8791Up":  false,
+                   "port8792Up":  false
+               },
+    "allGreen":  true
+}

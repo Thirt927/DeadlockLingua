@@ -2289,3 +2289,15 @@ ode -e "JSON.parse(...)" 通过)。
 - **原因/效果**: addons 上的游戏内面板从 v2.2.1 追平到 v2.3.0(多端点服务商行式 `LCTOaiListCard`、顶栏气泡驻留等 11-02 的改动真正上机);审计确认左导航/金色/轨道开关/分段/服务商卡片/右下角关闭(ESC 版「完成并关闭」、/tr 版叉号 X)/LCTChatMode 紧凑版全部在位,无需新改 CSS。
 - **验证方式**: `node --check lingua_chat.js` OK;`scripts/lingua_chat_simtest.js` PASS 70/0;`build.ps1` 7/7 ok;dist 与 addons 的 pak22 同 427910B;tests 16/0+9/0+11/0;ui_check PASS 7/FAIL 0。
 - **是否需用户测试**: 是。①重启 Deadlock(带 -condebug)验 /tr 面板 v2.3.0(右下叉号/端点列表卡/尺寸 640×520、ESC 840×600);②重启桥后浏览器打开 /settings 看 Web 页新版(桥端页面缓存,Q5)。
+
+## 第一百零二轮(2026-11-03): ui-task 收尾验证 + Q5 桥 /settings 取证 + Q2 实机预置(ui(verify),本轮 commit)
+- **优化主题**: 设置/Key 界面改造(ui-task)的收尾验证——复验任务书 5 条 Completion 终态(不重做);Q5(桥 /settings 新页面)提供一键复现脚本与证据;Q2(游戏 v2.3.0 面板)预置用户操作清单 + 截图/日志取证点;若实机尺寸异常给出 Q6 CSS 级联复核触发路径。
+- **改动文件**:
+  - `ui-task/in-game-verification.md`(新增:Q5 DONE 行 + Q2 BLOCKED(用户侧) 行,逐行注明 Q 编号 + 证据路径)
+  - `ui-task/scripts/q5_bridge_smoke.ps1`(新增,UTF-8 with BOM:起桥 → /settings 冒烟 + ui_check 全项 → 杀桥含 8792 bridge_https 子进程 → 写证据 JSON;桥已在跑则复用不杀;临时桥 25s 起来守护)
+  - `ui-task/evidence/q5_bridge_smoke.json`(新增证据,机器可读,allGreen)
+  - `ui-task/RALPH_PROGRESS.md`(第 7 轮)
+  - `docs/OPTIMIZATION_LOG.md`(本条)
+- **原因/效果**: Q5 证据可复现(一键脚本 + allGreen JSON),不再需要手工起/杀桥的 6/7 轮式操作;Q2 实机验证点全部预置(尺寸/叉号/行式卡/页脚按钮 + 日志核对项),减少用户侧来回;Q6 死规则问题有了明确复验触发条件(ESC 版实测 800×620 则假设证伪)。
+- **验证方式**: `node tests/config.test.js && node tests/providers.test.js && node tests/dictionary.test.js` = 16/0+9/0+11/0;桥未起时 `node ui-task/scripts/ui_check.js` PASS 6/0(「/settings 冒烟」live 项在 8791 不可达时 skip 且不计失败,「页面引用 /api/v1/test」为静态项始终运行);临时桥下 ui_check PASS 7/0 + GET /settings 200(46386B,含 form);`q5_bridge_smoke.ps1` exit 0、证据 JSON allGreen=true、杀毕 8791/8792 均 free;`git status` 无未提交 ui 代码改动;commit 前 git §8 敏感信息检查通过(无 apiKey/SteamID/logs/vpk)。
+- **是否需用户测试**: 是——Q2 在用户侧:重启 Deadlock(带 -condebug;VPK 427910B 已在 addons)开 /tr(期望 640×520 + 右下叉号)与 ESC 面板(期望 840×600 +「完成并关闭」),截图 S1/S2 并对照 `docs/ui/settings-mockups-v1.html`,日志按 `ui-task/in-game-verification.md` 预置点核对(bridge.log 为 UTC);若 ESC 版实测约 800×620 → Q6 假设证伪,按触发路径改 CSS(lingua_chat.css L700 vs L1497 块)并更新 OPEN_QUESTIONS。Q5 无需用户动作(证据已齐)。

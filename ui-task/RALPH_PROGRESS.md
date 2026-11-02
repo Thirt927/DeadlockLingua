@@ -38,3 +38,12 @@
 - 桥日志时间戳确认为 UTC(北京-8),与 AGENTS 注记一致。
 验证：同上五条；日志 `logs/bridge_iter_test.log`(gitignored)记录本次起桥无 error。
 下一步：无剩余主题。用户侧收尾：重启游戏验 v2.3.0 面板(Q2)、重启桥看 /settings(Q5)；若尺寸异常按 Q6 HYPOTHESIS 复核 CSS 级联。
+
+## 第 7 轮（收尾复验 + Q5 取证 + Q2 预置，2026-11-03，commit `ui(verify):` 见 git log）
+做了什么：
+- 机械复验 5 项：①tests 16/0+9/0+11/0 全绿；②ui_check 全绿——桥未起时 **PASS 6/0 + skip 说明**(live「/settings 冒烟」项在 8791 不可达时自动 skip 且不计失败；「页面引用 /api/v1/test」项是静态锚点检查，始终运行)，临时桥下 live **PASS 7/0**；③`git status` 无未提交 ui 代码改动(仅本轮新增的 ui-task 证据/脚本未跟踪)；④`docs/ui/ui-redesign-report.md` + OPTIMIZATION_LOG 第百轮/百零一轮条目在位；⑤OPEN_QUESTIONS 无 P0/P1(Q1 已裁决，P2×6 可留)。
+- Q5 取证：新增 `ui-task/scripts/q5_bridge_smoke.ps1`（起桥 → /settings 冒烟 + ui_check 全项 → 杀桥含 8792 bridge_https 子进程 → 写证据 JSON；桥已在跑则复用不杀；临时桥 25s 起来守护）。跑一遍：HTTP 200/46386B、ui_check PASS 7/0、allGreen=true，证据落 `ui-task/evidence/q5_bridge_smoke.json`（临时桥 pid 30052，杀毕 8791/8792 均 free）。
+- Q2 预置：`ui-task/in-game-verification.md`（Q5 DONE 行 + Q2 BLOCKED(用户侧) 行；用户操作清单 /tr 640×520 + 右下 X + 行式服务商卡、ESC 840×600「完成并关闭」，截图点 S1/S2 + bridge.log(UTC)/console.log/jsonl 取证点 + 尺寸异常→Q6 CSS 级联复核触发路径 L700 vs L1497 块）。
+- OPTIMIZATION_LOG 追加第百零二轮条目。
+验证：tests 16/0+9/0+11/0；离线 ui_check 6/0（skip 不计失败）；live ui_check 7/0；q5_bridge_smoke.ps1 exit 0、证据 JSON allGreen=true。
+下一步：等用户重启游戏完成 Q2（IN_GAME，BLOCKED 用户侧不算失败）；若 ESC 版实测 800×620 → Q6 假设被证伪，按 in-game-verification.md 触发路径改 CSS 并更新 OPEN_QUESTIONS。
