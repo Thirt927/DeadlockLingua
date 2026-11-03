@@ -1021,11 +1021,21 @@ async function handleApi(req, res, url, bodyObj) {
   }
 
   if (p === "/api/v1/providers/models" && (req.method === "POST" || req.method === "GET")) {
-    // v2.3.0:网页设置页「获取可用模型」—— 打端点 /models(Ollama 本地免 Key)
+    // v2.3.1:网页设置页「获取可用模型」—— 打端点 /models(Ollama 本地免 Key)
+    // 支持两种入参: ① rowId = 已保存的端点行; ② baseUrl(+key) = 尚未保存的新端点(页面添加卡里直接拉)
     const bodyM = bodyFromRequest(url, bodyObj) || {};
     const cfgM = configStore.load();
     const rowsM = ((cfgM.openai && cfgM.openai.providers) || []);
-    const rowM = rowsM.find(function (r) { return r.id === bodyM.rowId; }) || rowsM[0];
+    let rowM;
+    if (bodyM.rowId) {
+      rowM = rowsM.find(function (r) { return r.id === bodyM.rowId; }) || rowsM[0];
+    } else if (bodyM.baseUrl) {
+      rowM = {
+        id: "__adhoc__", baseUrl: String(bodyM.baseUrl), model: bodyM.model,
+        enabled: true,
+        keys: bodyM.key ? [{ id: "__adhoc_key__", value: String(bodyM.key), enabled: true }] : [],
+      };
+    }
     if (!rowM) return sendJson(res, 404, { ok: false, error: "no_provider_row" });
     const openaiModM = require("./providers/openai");
     const outM = await openaiModM.fetchModels(rowM, 8000);

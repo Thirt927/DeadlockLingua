@@ -2314,3 +2314,9 @@ ode -e "JSON.parse(...)" 通过)。
 - **原因/效果**: 添加供应商失败的两个真因: ① 桥端 /settings 页读一次缓存, 页面改动 F5 不生效(用户一直看到旧页, 以为功能没有/坏的); ② 旧页空 Key 序列化 `********` 哨兵, 服务端把字面 `********` 存成新 Key → 新供应商存进去但 Key 是废值。现在: 单一添加入口 + 免 Key 直连 + Key 只写一次 + 页面改动即时生效。
 - **验证方式**: `tests/config.test.js` 19/0 + `tests/providers.test.js` 10/0 + `tests/dictionary.test.js` 11/0; `ui-task/scripts/ui_check.js` PASS 7/0; 临时桥 E2E: /settings 新页 52218B(=磁盘)服务成功, marker 法验证 mtime 失效(加/删 marker 后无需重启即变), 保存链路回读: 正确 mask 哨兵 `sk-…real` → 磁盘原值 24 字符保留, 新明文 Key 入库, 免 Key 行 `keys:[]` 保留, 无原值 `********` 被丢弃不落盘; `/api/v1/providers/models` 免 Key 行 ECONNREFUSED → `ok:false` 不崩; 用户配置已还原(原 1 行, 无测试数据残留)。
 - **是否需用户测试**: 是(纯 Web 侧, 不动游戏): 启动桥后浏览器 F5 开 `http://127.0.0.1:8791/settings` 看「模型接入」新段; 「＋ 添加端点」试加一个服务商(可留空 Key = 免 Key 行); 已有行 Key 区应只显示打码不可改; 改页面代码后 F5 即生效不必再重启桥(本次 8791/8792 已停, 需重新启动桥进程)。
+
+## 第一百零四轮(2026-11-03): 设置页模型接入组上移+添加后自动展开行+「获取可用模型」拉取器(ui-model-v2, 本轮 commit)
+- **改动文件**: `core/settings_page.html`(render():模型接入组移为表单第一节、legacy openai 三字段收进默认折叠 details 且标记 legacy:true、添加卡加「获取可用模型」按钮→POST /api/v1/providers/models ad-hoc {baseUrl,key}→模型 chips 点选填入模型框、添加成功后自动展开新行编辑区+scrollIntoView+提示「别忘了点顶栏保存」、行头说明去「内置/自定义」分类术语)、`core/bridge_server.js`(/api/v1/providers/models 增加 ad-hoc 分支:无 rowId 时按 {baseUrl,model,key} 构造 __adhoc__ 行直拉,不写配置)。
+- **原因/效果**: 用户反馈: 点「添加端点」后「跳转到翻译服务,没用,没有地方填 Key」(上一版模型接入组排在页面第 5 组,legacy 单端点 Key 字段混在「服务商 Key 与端点」组里,添加卡又默认收起)。现在: 打开页面第一屏即模型接入;legacy 旧字段默认折叠;添加端点后新行自动展开,Key 输入框立即可见;pi-web 式「获取可用模型」: 填 Base URL+Key 直接拉端点 /models(未保存也能拉,桥端 __adhoc__ 不落盘),点模型 chip 自动填入。
+- **验证**: settings_page 内嵌 JS `new Function` 语法 OK;`smoke_settings` PASS 8/0;`ui_check` PASS 7/0;`config` 19/0、`providers` 10/0、`dictionary` 11/0;运行中桥(GET /settings mtime 自动刷新)返回 49634B 与磁盘逐字一致,含「模型接入/获取可用模型/快捷填充」全部新标记。
+- **是否需用户测试**: 需。F5 刷新 http://127.0.0.1:8791/settings 即见新布局(页面 mtime 自动更新,无需重启桥);「获取可用模型」的 ad-hoc 分支在 bridge_server.js,需重启桥才完全生效(旧桥会 fallback 到第一个已存行,行为安全)。

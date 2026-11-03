@@ -186,10 +186,10 @@ const SPEC = [
     { key: "microsoft.region", label: "Microsoft 区域", type: "text", placeholder: "如 eastasia" },
     { key: "deepl.apiKey", label: "DeepL Key", type: "secret" },
     { key: "google.apiKey", label: "Google Cloud Key", type: "secret" },
-    { key: "openai.apiKey", label: "OpenAI 兼容 Key（legacy 单端点）", type: "secret",
-      hint: "旧版单端点配置：保存后读回时自动迁成下方「OpenAI 兼容端点」的第 1 行；新配置建议直接用端点卡片" },
-    { key: "openai.baseUrl", label: "OpenAI 兼容 Base URL（legacy）", type: "text", placeholder: "如 https://api.deepseek.com" },
-    { key: "openai.model", label: "OpenAI 兼容模型（legacy）", type: "text", placeholder: "如 deepseek-chat" },
+    { key: "openai.apiKey", label: "OpenAI 兼容 Key（legacy 单端点）", type: "secret", legacy: true,
+      hint: "旧版单端点配置：保存后读回时自动迁成「模型接入」端点列表的第 1 行；新配置直接用端点卡片" },
+    { key: "openai.baseUrl", label: "OpenAI 兼容 Base URL（legacy）", type: "text", legacy: true, placeholder: "如 https://api.deepseek.com" },
+    { key: "openai.model", label: "OpenAI 兼容模型（legacy）", type: "text", legacy: true, placeholder: "如 deepseek-chat" },
   ]},
   { group: "游戏内显示", open: true, tag: "也可在游戏内 /tr 改", fields: [
     { key: "ui.enabled", label: "启用翻译", type: "bool" },
@@ -560,6 +560,36 @@ function buildProvAddCard() {
   c.appendChild(el("p", { class: "hint", text: "Base URL" })); c.appendChild(buv);
   c.appendChild(el("p", { class: "hint", text: "API Key" })); c.appendChild(kyv);
   c.appendChild(el("p", { class: "hint", text: "模型" })); c.appendChild(mov);
+  // pi-web 式「获取可用模型」:填好 Base URL(+Key)后直接拉端点 /models,点一下填入模型框
+  const fmRow = el("div", { class: "inline" });
+  const fmBtn = el("button", { text: "获取可用模型", class: "ghost", style: "padding:6px 12px;margin-bottom:8px" });
+  const fmBox = el("div", {});
+  fmBtn.addEventListener("click", async function () {
+    const b = buv.value.trim();
+    if (!URL_RE.test(b)) { setStatus("先填 Base URL(http/https)再拉模型", "bad"); return; }
+    fmBtn.disabled = true; fmBox.textContent = "";
+    try {
+      const r = await fetch("/api/v1/providers/models", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUrl: b, key: kyv.value.trim() }),
+      });
+      const j = await r.json();
+      if (j && j.ok && j.models && j.models.length) {
+        j.models.slice(0, 40).forEach(function (mid) {
+          const mb = el("button", { text: mid, class: "ghost", style: "margin:2px 4px 2px 0;padding:3px 8px;font-size:12px" });
+          mb.addEventListener("click", function () { mov.value = mid; fmBox.textContent = ""; });
+          fmBox.appendChild(mb);
+        });
+        setStatus("已拉取 " + j.models.length + " 个模型,点一下填入", "ok");
+      } else {
+        setStatus("拉取失败: " + ((j && (j.error || j.message)) || "端点未返回模型列表"), "bad");
+      }
+    } catch (e) { setStatus("拉取失败: " + ((e && e.message) || e), "bad"); }
+    finally { fmBtn.disabled = false; }
+  });
+  fmRow.appendChild(fmBtn);
+  c.appendChild(fmRow);
+  c.appendChild(fmBox);
   const row2 = el("div", { class: "inline" });
   const go2 = el("button", { text: "添加端点", style: "padding:7px 16px" });
   go2.addEventListener("click", function () {
@@ -577,8 +607,11 @@ function buildProvAddCard() {
       keys: [key],
     });
     provDirty = true; provAddOpen = false;
-    setStatus("已添加「" + (nm.value.trim() || "自定义端点") + "」,保存后生效", "ok");
+    provOpen = provRows[provRows.length - 1].id; // 自动展开新行编辑区:Key 输入框立即可见
+    setStatus("已添加「" + (nm.value.trim() || "自定义端点") + "」——别忘了点顶栏「保存」才生效", "ok");
     renderProvSection();
+    const rbox = document.getElementById("provRowsBox");
+    if (rbox && rbox.scrollIntoView) rbox.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   const can2 = el("button", { text: "取消", class: "ghost", style: "padding:7px 14px" });
   can2.addEventListener("click", function () { provAddOpen = false; renderProvSection(); });
@@ -806,22 +839,25 @@ function readField(f, row) {
 function render() {
   const form = document.getElementById("form");
   form.textContent = "";
+  // v2.3.1: 模型接入(端点 + Key)是第一段,先于翻译服务 —— 添加/管理 Key 的人第一眼就该看到它
+  form.appendChild(buildProvidersSection());
   SPEC.forEach((sec) => {
-    // 多端点行式节:插到「服务商 Key 与端点」组后面
-    if (sec.group === "服务商 Key 与端点") {
-      // 先渲染本组,再插多端点组
-    }
     const d = el("details", { class: "group" });
     if (sec.open) d.setAttribute("open", "");
     const sum = el("summary", {}, [el("span", { text: sec.group })]);
     if (sec.tag) sum.appendChild(el("span", { class: "tag", text: sec.tag }));
     d.appendChild(sum);
     const body = el("div", { class: "gbody" });
-    sec.fields.forEach((f) => body.appendChild(buildField(f)));
+    const legacyBox = el("details", {});
+    legacyBox.appendChild(el("summary", {}, [el("span", { class: "hint", text: "旧版 legacy 单端点字段（已并入上方「模型接入」端点列表，一般不用动；旧值保存时自动迁成第 1 行）" })]));
+    sec.fields.forEach((f) => {
+      if (f.legacy) legacyBox.appendChild(buildField(f));
+      else body.appendChild(buildField(f));
+    });
+    if (legacyBox.children.length > 1) body.appendChild(legacyBox); // >1: 还有 legacy 字段(不含 summary)
     if (sec.group === "服务商 Key 与端点") body.appendChild(buildTestStrip());
     d.appendChild(body);
     form.appendChild(d);
-    if (sec.group === "服务商 Key 与端点") form.appendChild(buildProvidersSection());
   });
   paintKeyDots();
 }
