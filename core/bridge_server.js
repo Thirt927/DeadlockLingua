@@ -1120,15 +1120,23 @@ function readVersion() {
   return versionCache;
 }
 
-// 网页设置页(服务商 / API Key 等一次性配置)。读盘一次后缓存。
+// 网页设置页(服务商 / API Key 等一次性配置)。按 mtime 失效:改了 settings_page.html
+// 后 F5 就能看到新页,不必重启桥(旧版「读盘一次缓存到进程退出」导致页面陈旧,用户以为添加失效)
 let settingsPageCache = null;
+let settingsPageMtime = 0;
 function settingsPageHtml() {
-  if (settingsPageCache !== null) return settingsPageCache;
   try {
-    settingsPageCache = fs.readFileSync(path.join(__dirname, "settings_page.html"), "utf8");
+    const st = fs.statSync(path.join(__dirname, "settings_page.html"));
+    if (settingsPageCache === null || st.mtimeMs !== settingsPageMtime) {
+      settingsPageCache = fs.readFileSync(path.join(__dirname, "settings_page.html"), "utf8");
+      settingsPageMtime = st.mtimeMs;
+    }
   } catch (e) {
-    settingsPageCache = "<!doctype html><meta charset=\"utf-8\"><p>settings_page.html 读取失败: " +
-      ((e && e.message) || "") + "</p>";
+    // 文件缺失/读失败:有旧缓存用旧缓存,没有才下发错误页
+    if (settingsPageCache === null) {
+      settingsPageCache = "<!doctype html><meta charset=\"utf-8\"><p>settings_page.html 读取失败: " +
+        ((e && e.message) || "") + "</p>";
+    }
   }
   return settingsPageCache;
 }

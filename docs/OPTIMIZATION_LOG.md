@@ -2301,3 +2301,16 @@ ode -e "JSON.parse(...)" 通过)。
 - **原因/效果**: Q5 证据可复现(一键脚本 + allGreen JSON),不再需要手工起/杀桥的 6/7 轮式操作;Q2 实机验证点全部预置(尺寸/叉号/行式卡/页脚按钮 + 日志核对项),减少用户侧来回;Q6 死规则问题有了明确复验触发条件(ESC 版实测 800×620 则假设证伪)。
 - **验证方式**: `node tests/config.test.js && node tests/providers.test.js && node tests/dictionary.test.js` = 16/0+9/0+11/0;桥未起时 `node ui-task/scripts/ui_check.js` PASS 6/0(「/settings 冒烟」live 项在 8791 不可达时 skip 且不计失败,「页面引用 /api/v1/test」为静态项始终运行);临时桥下 ui_check PASS 7/0 + GET /settings 200(46386B,含 form);`q5_bridge_smoke.ps1` exit 0、证据 JSON allGreen=true、杀毕 8791/8792 均 free;`git status` 无未提交 ui 代码改动;commit 前 git §8 敏感信息检查通过(无 apiKey/SteamID/logs/vpk)。
 - **是否需用户测试**: 是——Q2 在用户侧:重启 Deadlock(带 -condebug;VPK 427910B 已在 addons)开 /tr(期望 640×520 + 右下叉号)与 ESC 面板(期望 840×600 +「完成并关闭」),截图 S1/S2 并对照 `docs/ui/settings-mockups-v1.html`,日志按 `ui-task/in-game-verification.md` 预置点核对(bridge.log 为 UTC);若 ESC 版实测约 800×620 → Q6 假设证伪,按触发路径改 CSS(lingua_chat.css L700 vs L1497 块)并更新 OPEN_QUESTIONS。Q5 无需用户动作(证据已齐)。
+
+## 第一百零三轮(2026-11-03): 模型接入模块重设计: 去分类 + 免 Key 行 + Key 只写一次 + 页面缓存自动刷新(ui-model, 本轮 commit)
+- **优化主题**: 用户反馈「想再加一个模型供应商也加不了」, 按「不做复杂分类, 只区分一个免费的 bing + 内置」重设计模型接入模块(参考 pi-web 模型添加板块: 名称+Base URL+API Key+模型, 可拉取模型/测试连通)。
+- **改动文件**:
+  - `core/settings_page.html`: §服务商/Key → §模型接入——固定「Bing Translator(内置免费)」卡(免 Key 兜底说明) + 自定义端点行区 + 单一「＋ 添加端点」表单(快捷填充 DeepSeek/OpenAI/Ollama/OneAPI/自定义预填); 去掉「内置目录/自定义 API」双模分类; Key 编辑只写一次(显示 mask, 只能替换或再加, 不能再编辑原文); 免 Key 行(Ollama)留空 Key 即可。
+  - `core/config.js` applyOpenaiProviders: 无原值的打码哨兵(`********` / 含「…」)直接丢弃, 绝不让字面哨兵入库; 免 Key 行 `keys:[]` 原样保留。
+  - `core/providers/openai.js`: `buildCandidatePlan` 免 Key 行(keys:[]) → 空 Bearer 候选(`__nokey__`), Ollama 本地直连可参与回退; 有 Key 全停用仍跳过; `testRow` 免 Key 行走空 Bearer。
+  - `core/bridge_server.js`: `settingsPageHtml()` 由「读一次缓存到进程退出」改 mtime 感知——文件变了就重读, 浏览器 F5 立即见新页, 不必重启桥(用户「加不了」的根因之一)。
+  - `tests/config.test.js`(+3)/`tests/providers.test.js`(+1): 哨兵丢弃/免 Key 行保留/明文入库/免 Key 候选回归。
+  - `ui-task/OPEN_QUESTIONS.md` Q5 结案。
+- **原因/效果**: 添加供应商失败的两个真因: ① 桥端 /settings 页读一次缓存, 页面改动 F5 不生效(用户一直看到旧页, 以为功能没有/坏的); ② 旧页空 Key 序列化 `********` 哨兵, 服务端把字面 `********` 存成新 Key → 新供应商存进去但 Key 是废值。现在: 单一添加入口 + 免 Key 直连 + Key 只写一次 + 页面改动即时生效。
+- **验证方式**: `tests/config.test.js` 19/0 + `tests/providers.test.js` 10/0 + `tests/dictionary.test.js` 11/0; `ui-task/scripts/ui_check.js` PASS 7/0; 临时桥 E2E: /settings 新页 52218B(=磁盘)服务成功, marker 法验证 mtime 失效(加/删 marker 后无需重启即变), 保存链路回读: 正确 mask 哨兵 `sk-…real` → 磁盘原值 24 字符保留, 新明文 Key 入库, 免 Key 行 `keys:[]` 保留, 无原值 `********` 被丢弃不落盘; `/api/v1/providers/models` 免 Key 行 ECONNREFUSED → `ok:false` 不崩; 用户配置已还原(原 1 行, 无测试数据残留)。
+- **是否需用户测试**: 是(纯 Web 侧, 不动游戏): 启动桥后浏览器 F5 开 `http://127.0.0.1:8791/settings` 看「模型接入」新段; 「＋ 添加端点」试加一个服务商(可留空 Key = 免 Key 行); 已有行 Key 区应只显示打码不可改; 改页面代码后 F5 即生效不必再重启桥(本次 8791/8792 已停, 需重新启动桥进程)。

@@ -140,5 +140,16 @@ t("buildCandidatePlan 跳过空 value 的 Key", () => {
   assert.strictEqual(plan[0].key.id, "k2");
 });
 
+t("免 Key 行(keys:[]) → 空 Bearer 候选(Ollama 直连);有 Key 但全停用仍跳过", () => {
+  const rows = [
+    { id: "p0", name: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "llama3", enabled: true, keys: [] },
+    { id: "p1", name: "A", baseUrl: "https://a.example", model: "m", enabled: true, keys: [{ id: "k1", value: "sk-x", enabled: false }] },
+  ];
+  const plan = openai.buildCandidatePlan(rows);
+  assert.strictEqual(plan.length, 1);
+  assert.strictEqual(plan[0].key.id, "__nokey__");
+  assert.strictEqual(plan[0].row.id, "p0");
+});
+
 console.log("\npassed=" + passed + " failed=" + failed);
 if (failed > 0) process.exit(1);

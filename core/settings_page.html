@@ -294,21 +294,23 @@ function updateDirtyUI() {
 }
 function syncSnapshot() { savedSnapshot = formSnapshot(); updateDirtyUI(); }
 
-// ===== v2.3.0 多端点行式(OpenAI 兼容)=====
-const CAT_PRESETS = [
-  { name: "DeepSeek", host: "api.deepseek.com", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", builtin: true },
-  { name: "OpenAI", host: "api.openai.com", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", builtin: true },
-  { name: "Ollama 本地", host: "127.0.0.1:11434", baseUrl: "http://127.0.0.1:11434/v1", model: "llama3:8b", builtin: true, local: true },
+// ===== 模型接入(简化版):内置免费 Bing + 自定义 OpenAI 兼容端点,不做复杂分类 =====
+// 快捷填充(只预填表单,不是「内置目录」):Ollama 本地免 Key,其余填 Key 即可
+const QUICK_PRESETS = [
+  { name: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
+  { name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  { name: "Ollama 本地", baseUrl: "http://127.0.0.1:11434/v1", model: "llama3", noKey: true },
+  { name: "OneAPI 网关", baseUrl: "", model: "" },
+  { name: "自定义(空白)", baseUrl: "", model: "" },
 ];
 let provRows = [];       // 内存工作副本(从 masked 配置克隆)
 let provDirty = false;   // 有改动才下发 openai.providers
 let provOpen = null;     // 当前展开的编辑卡(row id,同时只开一张)
 let provAddOpen = false;
-let provAddMode = "catalog";
 let provSeq = 0;
 
 function newRowId() { return "p" + Date.now().toString(36) + (provSeq++).toString(36); }
-function newKeyId(n) { return "k" + (n + 1) + Math.random().toString(36).slice(2, 5); }
+function newKeyId() { return "k" + Math.random().toString(36).slice(2, 8); }
 
 // masked server 行 → 内存行(key 只带 mask,新增 Key 才有 value)
 function cloneServerRows() {
@@ -333,7 +335,9 @@ function serializeRows() {
       id: r.id, name: r.name, builtin: r.builtin,
       baseUrl: r.baseUrl, model: r.model, enabled: r.enabled,
       keys: r.keys.map(function (k) {
-        return { id: k.id, value: k.value || k.mask || "********", enabled: k.enabled };
+        // 只写语义:新 Key 下发明文;未改的旧 Key 下发脱敏 mask(哨兵保留原值);
+        // 空 Key 下发 ""(服务端丢弃)——绝不下发 "********",它会被当字面值存库
+        return { id: k.id, value: k.value || k.mask || "", enabled: k.enabled };
       }),
     };
   });
@@ -345,18 +349,24 @@ function provLiveKeys(r) { return r.keys.filter(function (k) { return k.enabled 
 function buildProvidersSection() {
   const d = el("details", { class: "group" });
   d.setAttribute("open", "");
-  const sum = el("summary", {}, [el("span", { text: "OpenAI 兼容端点" })]);
-  sum.appendChild(el("span", { class: "tag", text: "行序=回退 · 行内 Key 轮询 · Key 只写脱敏" }));
+  const sum = el("summary", {}, [el("span", { text: "模型接入" })]);
+  sum.appendChild(el("span", { class: "tag", text: "内置免费 Bing · 自定义端点" }));
   d.appendChild(sum);
   const body = el("div", { class: "gbody" });
+  // 内置免费:始终兜底,不可添加/删除
+  const bingCard = el("div", { style: "border:1px solid var(--accent);border-radius:8px;padding:10px 12px;margin-bottom:10px;background:var(--surface2)" });
+  bingCard.appendChild(el("b", { text: "Bing Translator(内置免费)", style: "font-size:13px" }));
+  bingCard.appendChild(el("p", { class: "hint", style: "margin:4px 0 0", text: "免 Key、免配置,始终有效。所有自定义端点都失败时自动兜底到最后用它 —— 不用管它。" }));
+  body.appendChild(bingCard);
+  body.appendChild(el("p", { class: "hint", text: "自定义端点(OpenAI 兼容:DeepSeek / OpenAI / Ollama / OneAPI 网关等)", style: "font-weight:600" }));
   const rowsBox = el("div", { id: "provRowsBox" });
-  const addBtn = el("button", { text: "＋ 添加模型提供商", style: "margin:10px 0 6px;width:100%" });
-  addBtn.addEventListener("click", function () { provAddOpen = !provAddOpen; provAddMode = "catalog"; provOpen = null; provDirty = true; renderProvSection(); });
+  const addBtn = el("button", { text: "＋ 添加端点", style: "margin:10px 0 6px;width:100%" });
+  addBtn.addEventListener("click", function () { provAddOpen = !provAddOpen; provOpen = null; renderProvSection(); });
   const addBox = el("div", { id: "provAddBox" });
   body.appendChild(rowsBox);
   body.appendChild(addBtn);
   body.appendChild(addBox);
-  body.appendChild(el("p", { class: "hint", text: "旧 openai.apiKey 单端点已自动迁到第 1 行;Bing 免 Key 恒兜底;全部端点失败才走下方「回退服务商」。" }));
+  body.appendChild(el("p", { class: "hint", text: "行序 = 回退顺序(上一行全挂才试下一行) · 全部端点挂掉 → 内置 Bing 兜底 · 保存后生效" }));
   d.appendChild(body);
   renderProvSection();
   return d;
@@ -368,17 +378,18 @@ function renderProvSection() {
   box.textContent = "";
   provRows.forEach(function (r, i) {
     const live = provLiveKeys(r).length;
-    const configured = live > 0;
+    const keyless = r.keys.length === 0; // 免 Key 行(Ollama 本地)
+    const configured = keyless || live > 0;
     const row = el("div", { class: "prow" + (r.enabled ? "" : " off"), style: "border:1px solid var(--line);border-radius:8px;margin-bottom:8px;overflow:hidden" });
     const m = el("div", { style: "display:flex;align-items:center;gap:8px;padding:10px 12px;flex-wrap:wrap" });
-    const dot = el("span", { style: "width:9px;height:9px;border-radius:50%;flex:none;background:" + (configured ? "var(--ok)" : "var(--line)") });
-    m.appendChild(dot);
+    const dotColor = !r.enabled ? "var(--line)" : (configured ? "var(--ok)" : "var(--warn)");
+    m.appendChild(el("span", { style: "width:9px;height:9px;border-radius:50%;flex:none;background:" + dotColor }));
     m.appendChild(el("b", { text: r.name, style: "min-width:110px" }));
-    m.appendChild(el("span", { class: "chip" + (r.builtin ? "" : " off"), text: r.builtin ? "内置" : "自定义", style: "padding:1px 8px" }));
-    m.appendChild(el("span", { class: "hint", text: (r.baseUrl || "").replace(/^https?:\/\//, "") + " · " + live + "/" + r.keys.length + " Keys · " + (r.model || "未填模型"), style: "flex:1" }));
+    m.appendChild(el("span", { class: "hint", text: (r.baseUrl || "").replace(/^https?:\/\//, "") + " · " + (r.model || "未填模型") + (keyless ? " · 免 Key" : ""), style: "flex:1" }));
     if (i === 0 && r.enabled && configured) m.appendChild(el("span", { class: "chip on", text: "★ 最优先", style: "padding:1px 8px" }));
+    if (!r.enabled) m.appendChild(el("span", { class: "chip off", text: "已停用", style: "padding:1px 8px" }));
     if (r.lastTest) m.appendChild(el("span", { class: "hint", text: r.lastTest }));
-    const mk = function (t, fn, cls) { const b = el("button", { text: t }); b.className = cls || ""; b.style.cssText = "padding:3px 10px;font-size:12px;" + (cls ? "" : ""); b.addEventListener("click", fn); return b; };
+    const mk = function (t, fn, cls) { const b = el("button", { text: t }); b.className = cls || ""; b.style.cssText = "padding:3px 10px;font-size:12px;"; b.addEventListener("click", fn); return b; };
     const up = mk("↑", function () { if (i > 0) { const t = provRows[i - 1]; provRows[i - 1] = r; provRows[i] = t; provDirty = true; renderProvSection(); } });
     const down = mk("↓", function () { if (i < provRows.length - 1) { const t = provRows[i + 1]; provRows[i + 1] = r; provRows[i] = t; provDirty = true; renderProvSection(); } });
     if (i === 0) up.disabled = true; if (i === provRows.length - 1) down.disabled = true;
@@ -394,34 +405,35 @@ function renderProvSection() {
     box.appendChild(row);
   });
   if (!provRows.length) {
-    box.appendChild(el("p", { class: "hint", text: "还没有端点 —— 旧 openai Key 会自动迁成第 1 行;也可点下方按钮添加。" }));
+    box.appendChild(el("p", { class: "hint", text: "还没有端点 —— 点下方按钮添加第一个(免 Key 的本地 Ollama 也可添加)。" }));
   }
   const ab = document.getElementById("provAddBox");
   ab.textContent = "";
   if (provAddOpen) ab.appendChild(buildProvAddCard());
 }
 
+
+function keyMaskLike(v) { const x = String(v || ""); return x ? x.slice(0, 3) + "…" + x.slice(-4) : ""; }
+
 function buildProvEditor(r) {
   const c = el("div", { style: "border-top:1px solid var(--line);padding:12px;background:var(--surface2)" });
   // 显示名称
-  const ni = el("input", { id: "provName" + r.id }); ni.value = r.name; ni.placeholder = "显示名称,例:DeepSeek 主力";
+  const ni = el("input", {}); ni.value = r.name; ni.placeholder = "显示名称,例:DeepSeek 主力";
   c.appendChild(el("p", { class: "hint", text: "显示名称" })); c.appendChild(ni);
   // Base URL(逐字段校验:非空须 http(s))
-  const bu = el("input", {}); bu.value = r.baseUrl; bu.placeholder = "Base URL,例:https://api.deepseek.com";
-  const buErr = el("p", { class: "hint", text: "Base URL" });
-  c.appendChild(buErr); c.appendChild(bu);
+  const bu = el("input", {}); bu.value = r.baseUrl; bu.placeholder = "Base URL,例:https://api.deepseek.com 或 http://127.0.0.1:11434/v1";
+  c.appendChild(el("p", { class: "hint", text: "Base URL" })); c.appendChild(bu);
   const buErrEl = el("p", { class: "hint", style: "margin:-2px 0 6px;color:var(--bad)" }); buErrEl.style.display = "none";
   c.appendChild(buErrEl);
-  const checkBu = () => {
+  bu.addEventListener("change", function () {
     r.baseUrl = bu.value.trim();
     const bad = !!(r.baseUrl && !URL_RE.test(r.baseUrl));
     buErrEl.style.display = bad ? "" : "none";
     buErrEl.textContent = "Base URL 须以 http:// 或 https:// 开头";
     bu.classList.toggle("field-error", bad);
     provDirty = true;
-  };
-  bu.addEventListener("change", checkBu);
-  bu.addEventListener("input", () => { if (bu.value.trim() !== r.baseUrl) provDirty = true; });
+  });
+  bu.addEventListener("input", function () { if (bu.value.trim() !== r.baseUrl) provDirty = true; });
   // 模型 + 获取可用模型
   const moRow = el("div", { class: "inline" });
   const mo = el("input", {}); mo.value = r.model; mo.placeholder = "模型,例:deepseek-chat";
@@ -433,48 +445,71 @@ function buildProvEditor(r) {
       .then(function (x) { return x.json(); })
       .then(function (j) {
         fm.disabled = false;
-        if (!j || !j.ok) { r.lastTest = "获取模型失败: " + ((j && j.error) || "未知"); renderProvSection(); return; }
+        if (!j || !j.ok) { r.lastTest = "✕ 获取模型: " + ((j && j.error) || "未知"); renderProvSection(); return; }
         const sel = el("select", {});
         (j.models || []).forEach(function (mid) { const o = el("option", { value: mid, text: mid }); if (mid === r.model) o.selected = true; sel.appendChild(o); });
-        sel.addEventListener("change", function () { r.model = sel.value; provDirty = true; renderProvSection(); });
+        sel.addEventListener("change", function () { r.model = sel.value; provDirty = true; });
         c.appendChild(el("p", { class: "hint", text: "该端点提供的模型(" + (j.models || []).length + ")" }));
         c.appendChild(sel);
       })
-      .catch(function (e) { fm.disabled = false; r.lastTest = "获取模型失败: 桥不可达"; renderProvSection(); });
+      .catch(function () { fm.disabled = false; r.lastTest = "✕ 获取模型失败: 桥不可达"; renderProvSection(); });
   });
   moRow.appendChild(fm);
-  c.appendChild(el("p", { class: "hint", text: "模型(可用「获取可用模型」从端点 /models 拉目录)" })); c.appendChild(moRow);
-  // Key 池
-  const kp = el("div", { class: "stack", style: "margin:6px 0" });
-  r.keys.forEach(function (k, ki) {
-    const kr = el("div", { class: "inline", style: "border:1px solid var(--line);border-radius:6px;padding:5px 9px" });
-    kr.appendChild(el("span", { style: "font-family:ui-monospace,Consolas,monospace;min-width:88px", text: k.value ? "(新 Key)" : (k.mask || "") }));
-    const ks = el("span", { class: "hint", style: "flex:1", text: k.enabled ? "轮询中" : "已停用" });
-    kr.appendChild(ks);
-    const tg = el("button", { text: k.enabled ? "停用" : "启用", class: "ghost" });
-    tg.style.padding = "2px 8px";
-    tg.addEventListener("click", function () { k.enabled = !k.enabled; provDirty = true; renderProvSection(); });
-    kr.appendChild(tg);
-    const dl = el("button", { text: "✕", class: "ghost", title: "删除这把 Key" });
-    dl.style.padding = "2px 8px";
-    dl.addEventListener("click", function () { r.keys.splice(ki, 1); provDirty = true; renderProvSection(); });
-    kr.appendChild(dl);
-    kp.appendChild(kr);
+  c.appendChild(el("p", { class: "hint", text: "模型(可点「获取可用模型」从端点拉目录,免 Key 的 Ollama 也能拉)" })); c.appendChild(moRow);
+  // API Key(单把主 Key;多把走下方高级)
+  const pk = r.keys[0];
+  const ki = el("input", {});
+  if (pk && pk.value) ki.value = pk.value; // 刚添加未保存的新 Key:直接可编辑
+  ki.placeholder = pk && pk.mask ? "当前: " + pk.mask + " · 留空 = 保持原 Key" : (r.keys.length === 0 ? "免 Key(本地 Ollama 可留空)" : "API Key");
+  c.appendChild(el("p", { class: "hint", text: "API Key(只写:留空保持原值,填新值覆盖)" })); c.appendChild(ki);
+  ki.addEventListener("input", function () { provDirty = true; });
+  ki.addEventListener("change", function () {
+    const v = ki.value.trim();
+    if (!pk && v) { r.keys.unshift({ id: newKeyId(), value: v, mask: keyMaskLike(v), enabled: true }); provDirty = true; return; }
+    if (v) { r.keys[0].value = v; r.keys[0].mask = keyMaskLike(v); }
+    else if (pk && !pk.mask) { r.keys[0].value = ""; } // 新行清空 = 暂不填,保存时丢弃
+    provDirty = true;
   });
-  const ka = el("div", { class: "inline" });
-  const kadd = el("input", {}); kadd.placeholder = "粘贴新 Key,英文逗号分隔可一次加多把,例:sk-aaa,sk-bbb";
-  ka.appendChild(kadd);
-  const addBtn2 = el("button", { text: "＋ 加 Key", style: "padding:7px 14px" });
-  addBtn2.addEventListener("click", function () {
-    const parts = (kadd.value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
-    if (!parts.length) return;
-    parts.forEach(function (v) { r.keys.push({ id: newKeyId(r.keys.length), value: v, mask: v.slice(0, 3) + "…" + v.slice(-4), enabled: true }); });
-    kadd.value = ""; provDirty = true; renderProvSection();
-  });
-  ka.appendChild(addBtn2);
-  kp.appendChild(ka);
-  c.appendChild(el("p", { class: "hint", text: "API 密钥池(只写:保存后只显示脱敏描述符) · 自动轮询,失败 Key 自动冷却跳过、恢复后自动回池" }));
-  c.appendChild(kp);
+  // 高级:多把 Key(自动轮询)
+  if (r.keys.length > 1) {
+    const adv = el("details", { style: "margin:6px 0" });
+    adv.appendChild(el("summary", { text: "多把 Key(高级,共 " + r.keys.length + " 把,自动轮询)", style: "font-size:12px;cursor:pointer" }));
+    const body = el("div", { style: "padding:6px 0" });
+    r.keys.forEach(function (k, ki2) {
+      const line = el("div", { class: "inline", style: "border:1px solid var(--line);border-radius:6px;padding:5px 9px;margin-bottom:5px;font-size:12px" });
+      line.appendChild(el("span", { style: "font-family:ui-monospace,Consolas,monospace", text: (ki2 === 0 ? "★ 主 " : "") + (k.value ? "(新 Key)" : (k.mask || "")) }));
+      const st = el("span", { class: "hint", style: "flex:1", text: k.enabled ? "轮询中" : "已停用" }); line.appendChild(st);
+      const tg = el("button", { text: k.enabled ? "停用" : "启用", class: "ghost" });
+      tg.style.padding = "2px 8px";
+      tg.addEventListener("click", function () { k.enabled = !k.enabled; provDirty = true; renderProvSection(); });
+      line.appendChild(tg);
+      const dl = el("button", { text: "✕", class: "ghost", title: "删除这把 Key" });
+      dl.style.padding = "2px 8px";
+      dl.addEventListener("click", function () { r.keys.splice(ki2, 1); provDirty = true; renderProvSection(); });
+      line.appendChild(dl);
+      body.appendChild(line);
+    });
+    const ka = el("div", { class: "inline" });
+    const kadd = el("input", {}); kadd.placeholder = "粘贴新 Key(英文逗号可一次加多把)";
+    ka.appendChild(kadd);
+    const addBtn2 = el("button", { text: "＋ 加 Key", style: "padding:7px 14px" });
+    addBtn2.addEventListener("click", function () {
+      const parts = (kadd.value || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+      parts.forEach(function (v) { r.keys.push({ id: newKeyId(), value: v, mask: keyMaskLike(v), enabled: true }); });
+      if (parts.length) { kadd.value = ""; provDirty = true; renderProvSection(); }
+    });
+    ka.appendChild(addBtn2);
+    body.appendChild(ka);
+    adv.appendChild(body);
+    c.appendChild(adv);
+  } else {
+    const addk = el("button", { text: "＋ 再加一把 Key(高级:自动轮询)", class: "ghost", style: "margin:4px 0" });
+    addk.addEventListener("click", function () {
+      r.keys.push({ id: newKeyId(), value: "", mask: "", enabled: true });
+      provDirty = true; renderProvSection();
+    });
+    c.appendChild(addk);
+  }
   // 测试 + 整行开关
   const foot = el("div", { class: "inline", style: "margin-top:8px" });
   const tb = el("button", { text: "测试连接", class: "ghost" });
@@ -491,20 +526,6 @@ function buildProvEditor(r) {
       .catch(function () { tb.disabled = false; r.lastTest = "✕ 桥不可达"; renderProvSection(); });
   });
   foot.appendChild(tb);
-  const tb2 = el("button", { text: "测试第一把 Key", class: "ghost" });
-  tb2.addEventListener("click", function () {
-    tb2.disabled = true;
-    const firstKey = provLiveKeys(r)[0];
-    fetch("/api/v1/providers/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rowId: r.id, keyId: firstKey ? firstKey.id : "" }) })
-      .then(function (x) { return x.json(); })
-      .then(function (j) {
-        tb2.disabled = false;
-        r.lastTest = (j && j.ok ? "✓ K1 " + j.latencyMs + "ms" : "✕ K1 " + ((j && j.error) || "失败"));
-        renderProvSection();
-      })
-      .catch(function () { tb2.disabled = false; r.lastTest = "✕ K1 桥不可达"; renderProvSection(); });
-  });
-  foot.appendChild(tb2);
   const en = el("button", { text: r.enabled ? "整行停用" : "整行启用", class: "ghost" });
   en.addEventListener("click", function () { r.enabled = !r.enabled; provDirty = true; renderProvSection(); });
   foot.appendChild(en);
@@ -516,65 +537,56 @@ function buildProvEditor(r) {
   return c;
 }
 
+
 function buildProvAddCard() {
   const c = el("div", { style: "border:1px solid var(--accent);border-radius:8px;padding:12px;background:var(--surface2);margin-top:8px" });
-  const seg = el("div", { class: "inline" });
-  const s1 = el("button", { text: "内置目录", style: "padding:4px 14px" + (provAddMode === "catalog" ? ";background:var(--accent);color:#0c0e12" : "") });
-  const s2 = el("button", { text: "自定义 API", style: "padding:4px 14px" + (provAddMode === "custom" ? ";background:var(--accent);color:#0c0e12" : "") });
-  s1.addEventListener("click", function () { provAddMode = "catalog"; provAddOpen = true; renderProvSection(); });
-  s2.addEventListener("click", function () { provAddMode = "custom"; provAddOpen = true; renderProvSection(); });
-  seg.appendChild(s1); seg.appendChild(s2);
-  c.appendChild(seg);
-  const host = el("div", { style: "margin-top:10px" });
-  c.appendChild(host);
-  if (provAddMode === "catalog") {
-    const sel = el("select", {});
-    CAT_PRESETS.forEach(function (x) { sel.appendChild(el("option", { value: x.name, text: x.name + " · " + x.host })); });
-    const row = el("div", { class: "inline" });
-    row.appendChild(sel);
-    const go = el("button", { text: "添加", style: "padding:7px 16px" });
-    go.addEventListener("click", function () {
-      const x = CAT_PRESETS.find(function (p) { return p.name === sel.value; }) || CAT_PRESETS[0];
-      provRows.push({
-        id: newRowId(), name: x.name, builtin: true, baseUrl: x.baseUrl, model: x.model, enabled: true, lastTest: "",
-        keys: x.local ? [] : [{ id: newKeyId(0), value: "", mask: "", enabled: true }],
-      });
-      provDirty = true; provAddOpen = false; renderProvSection();
-      setStatus("已添加「" + x.name + "」,填 Key 后保存", "ok");
+  // 快捷填充(只预填下面的表单,不是单独的一类)
+  const qrow = el("div", { class: "inline" });
+  const qs = el("select", {});
+  QUICK_PRESETS.forEach(function (x) { qs.appendChild(el("option", { value: x.name, text: x.name })); });
+  qs.addEventListener("change", function () {
+    const x = QUICK_PRESETS.find(function (q) { return q.name === qs.value; }) || QUICK_PRESETS[4];
+    nm.value = x.name; buv.value = x.baseUrl; mov.value = x.model;
+    kyv.placeholder = x.noKey ? "免 Key,可留空" : "API Key";
+  });
+  qrow.appendChild(el("span", { class: "hint", text: "快捷填充:" }));
+  qrow.appendChild(qs);
+  c.appendChild(qrow);
+  const nm = el("input", {}); nm.placeholder = "显示名称,例:DeepSeek";
+  const buv = el("input", {}); buv.placeholder = "Base URL,例:https://api.deepseek.com(本地 Ollama 填 http://127.0.0.1:11434/v1)";
+  const kyv = el("input", {}); kyv.placeholder = "API Key(免 Key 服务可留空)";
+  const mov = el("input", {}); mov.placeholder = "模型,例:deepseek-chat";
+  c.appendChild(el("p", { class: "hint", text: "显示名称" })); c.appendChild(nm);
+  c.appendChild(el("p", { class: "hint", text: "Base URL" })); c.appendChild(buv);
+  c.appendChild(el("p", { class: "hint", text: "API Key" })); c.appendChild(kyv);
+  c.appendChild(el("p", { class: "hint", text: "模型" })); c.appendChild(mov);
+  const row2 = el("div", { class: "inline" });
+  const go2 = el("button", { text: "添加端点", style: "padding:7px 16px" });
+  go2.addEventListener("click", function () {
+    const b = buv.value.trim();
+    if (!b) { setStatus("Base URL 必填", "bad"); return; }
+    if (!URL_RE.test(b)) { setStatus("Base URL 须以 http:// 或 https:// 开头", "bad"); return; }
+    if (!mov.value.trim()) { setStatus("模型必填", "bad"); return; }
+    const v = kyv.value.trim();
+    const key = v
+      ? { id: newKeyId(), value: v, mask: keyMaskLike(v), enabled: true }
+      : { id: newKeyId(), value: "", mask: "", enabled: true }; // 免 Key 端点(Ollama):空 Key 保存时丢弃,按无 Key 行处理
+    provRows.push({
+      id: newRowId(), name: nm.value.trim() || "自定义端点", builtin: false,
+      baseUrl: b, model: mov.value.trim(), enabled: true, lastTest: "",
+      keys: [key],
     });
-    row.appendChild(go);
-    host.appendChild(row);
-    host.appendChild(el("p", { class: "hint", text: "内置目录预填 Base URL 与默认模型;Ollama 本地免 Key;其余填入 Key 即可" }));
-  } else {
-    const nm = el("input", {}); nm.placeholder = "显示名称,例:OneAPI 网关";
-    const bu = el("input", {}); bu.placeholder = "Base URL,例:https://your-oneapi.example/v1";
-    const ky = el("input", {}); ky.placeholder = "API Key(逗号分隔可多把)";
-    const mo = el("input", {}); mo.placeholder = "模型,例:gpt-4o";
-    host.appendChild(el("p", { class: "hint", text: "显示名称" })); host.appendChild(nm);
-    host.appendChild(el("p", { class: "hint", text: "Base URL" })); host.appendChild(bu);
-    host.appendChild(el("p", { class: "hint", text: "API Key" })); host.appendChild(ky);
-    host.appendChild(el("p", { class: "hint", text: "模型" })); host.appendChild(mo);
-    const row2 = el("div", { class: "inline" });
-    const go2 = el("button", { text: "添加", style: "padding:7px 16px" });
-    go2.addEventListener("click", function () {
-      const buv = bu.value.trim();
-      if (!buv || !mo.value.trim()) { setStatus("Base URL 和模型必填", "bad"); return; }
-      if (!URL_RE.test(buv)) { setStatus("Base URL 须以 http:// 或 https:// 开头", "bad"); return; }
-      const parts = (ky.value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
-      provRows.push({
-        id: newRowId(), name: nm.value.trim() || "自定义", builtin: false, baseUrl: bu.value.trim(), model: mo.value.trim(), enabled: true, lastTest: "",
-        keys: parts.length ? parts.map(function (v) { return { id: newKeyId(0), value: v, mask: v.slice(0, 3) + "…" + v.slice(-4), enabled: true }; }) : [{ id: newKeyId(0), value: "", mask: "", enabled: true }],
-      });
-      provDirty = true; provAddOpen = false; renderProvSection();
-      setStatus("已添加自定义端点,保存后生效", "ok");
-    });
-    const can2 = el("button", { text: "取消", class: "ghost", style: "padding:7px 14px" });
-    can2.addEventListener("click", function () { provAddOpen = false; renderProvSection(); });
-    row2.appendChild(go2); row2.appendChild(can2);
-    host.appendChild(row2);
-  }
+    provDirty = true; provAddOpen = false;
+    setStatus("已添加「" + (nm.value.trim() || "自定义端点") + "」,保存后生效", "ok");
+    renderProvSection();
+  });
+  const can2 = el("button", { text: "取消", class: "ghost", style: "padding:7px 14px" });
+  can2.addEventListener("click", function () { provAddOpen = false; renderProvSection(); });
+  row2.appendChild(go2); row2.appendChild(can2);
+  c.appendChild(row2);
   return c;
 }
+
 
 const getIn = (o, k) => k.split(".").reduce((a, p) => (a == null ? undefined : a[p]), o);
 function setIn(o, k, v) {

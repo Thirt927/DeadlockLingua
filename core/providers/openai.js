@@ -231,6 +231,7 @@ async function callOnce(baseUrl, model, apiKey, msgs, opts) {
 }
 
 // 候选计划:行序 × 行内轮询游标,跳过冷却中的 Key
+// 免 Key 行(如本地 Ollama,keys 为空数组):发空 Bearer,同样可直连
 function buildCandidatePlan(rows) {
   const now = Date.now();
   const plan = [];
@@ -243,7 +244,12 @@ function buildCandidatePlan(rows) {
         if (!st || st.disabledUntil < now) onKeys.push({ k: k, i: i });
       }
     });
-    if (!onKeys.length) continue;
+    if (!onKeys.length) {
+      // 有 Key 但全停用/全冷却 → 跳过;完全没有 Key → 免 Key 直连候选
+      if ((row.keys || []).length > 0) continue;
+      plan.push({ row: row, key: { id: "__nokey__", value: "" }, idx: 0 });
+      continue;
+    }
     const start = Math.abs(Number(rowCursor.get(row.id)) || 0) % onKeys.length;
     for (let s = 0; s < onKeys.length; s += 1) {
       const pick = onKeys[(start + s) % onKeys.length];
@@ -307,15 +313,16 @@ async function translateRows(text, opts, rows) {
 async function testRow(row, keyId, timeoutMs) {
   const k = (row.keys || []).find(function (x) { return keyId && x.id === keyId && x.enabled !== false; }) ||
     (row.keys || []).find(function (x) { return x.enabled !== false && x.value; });
-  if (!k) return { ok: false, error: "没有可用 Key" };
+  if (!k && (row.keys || []).length > 0) return { ok: false, error: "没有可用 Key" };
+  const key = k || { id: "__nokey__", value: "" }; // 免 Key 行(Ollama):空 Bearer 直连测试
   const t0 = Date.now();
   try {
-    await callOnce(row.baseUrl, row.model, k.value, [
+    await callOnce(row.baseUrl, row.model, key.value, [
       { role: "user", content: "Reply with: ok" },
     ], { targetLanguage: "en", timeoutMs: timeoutMs || 8000, maxTokens: 8 });
-    return { ok: true, latencyMs: Date.now() - t0, keyId: k.id };
+    return { ok: true, latencyMs: Date.now() - t0, keyId: key.id };
   } catch (e) {
-    return { ok: false, latencyMs: Date.now() - t0, error: (e && e.message) || String(e), keyId: k.id };
+    return { ok: false, latencyMs: Date.now() - t0, error: (e && e.message) || String(e), keyId: key.id };
   }
 }
 

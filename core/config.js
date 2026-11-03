@@ -544,6 +544,8 @@ function applyOpenaiProviders(cfg, incomingRows) {
         const prev = kid ? kbyId.get(kid) : null;
         let value = typeof kin.value === "string" ? kin.value : (prev ? prev.value : "");
         if (!value) return;
+        // 哨兵无原值(新 Key 传 "********" 或打码描述符) → 丢弃,绝不把字面哨兵存成 Key
+        if (!prev && (value === "********" || value.indexOf("…") !== -1)) return;
         // 打码哨兵:回传的就是 GET 给过的描述符/占位符 → 用库里明文
         if (prev && (value === "********" || value === maskKeyValue(prev.value) || value.indexOf("…") !== -1)) {
           value = prev.value;

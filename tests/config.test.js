@@ -178,5 +178,36 @@ t("旧单 Key(无端点列表)写入 legacy 字段,normalize 后迁成第 1 行"
   assert.strictEqual(norm.openai.providers[0].keys[0].value, "sk-test-dummy-legacy");
 });
 
+console.log("== applyMaskedUpdate: 端点行 Key 只写语义回归 ==");
+
+t("新 Key 传打码哨兵但库里无原值 → 丢弃,绝不把字面哨兵存成 Key", () => {
+  const out = config.applyMaskedUpdate(withKeys(), {
+    openai: { providers: [{ id: "pn", name: "N", baseUrl: "https://n.example", model: "m", enabled: true,
+      keys: [{ id: "nk1", value: "********", enabled: true }, { id: "nk2", value: "sk-…abcd", enabled: true }] }] },
+  });
+  const row = out.openai.providers.find(function (r) { return r.id === "pn"; });
+  assert.strictEqual(row.keys.length, 0, "无原值的 '********' / 打码描述符不下沉为 Key");
+});
+
+t("免 Key 行(keys:[]) 原样保留,Ollama 等免 Key 端点可用", () => {
+  const out = config.applyMaskedUpdate(withKeys(), {
+    openai: { providers: [{ id: "po", name: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "llama3", enabled: true, keys: [] }] },
+  });
+  const row = out.openai.providers.find(function (r) { return r.id === "po"; });
+  assert.ok(Array.isArray(row.keys) && row.keys.length === 0);
+});
+
+t("新 Key 明文字 → 存库;旧行打码哨兵 → 保留原值", () => {
+  const out = config.applyMaskedUpdate(withKeys(), {
+    openai: { providers: [
+      { id: "p1", name: "A", baseUrl: "https://a.example", model: "m", enabled: true,
+        keys: [{ id: "k1", value: "sk-row-…", enabled: true }, { id: "kn", value: "sk-new-plain", enabled: true }] },
+    ] },
+  });
+  const row = out.openai.providers.find(function (r) { return r.id === "p1"; });
+  assert.strictEqual(row.keys.find(function (k) { return k.id === "k1"; }).value, "sk-row-real", "打码哨兵保留原值");
+  assert.strictEqual(row.keys.find(function (k) { return k.id === "kn"; }).value, "sk-new-plain", "新明文字入库");
+});
+
 console.log("\npassed=" + passed + " failed=" + failed);
 if (failed > 0) process.exit(1);
