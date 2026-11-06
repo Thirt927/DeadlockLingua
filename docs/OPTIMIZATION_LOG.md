@@ -2320,3 +2320,10 @@ ode -e "JSON.parse(...)" 通过)。
 - **原因/效果**: 用户反馈: 点「添加端点」后「跳转到翻译服务,没用,没有地方填 Key」(上一版模型接入组排在页面第 5 组,legacy 单端点 Key 字段混在「服务商 Key 与端点」组里,添加卡又默认收起)。现在: 打开页面第一屏即模型接入;legacy 旧字段默认折叠;添加端点后新行自动展开,Key 输入框立即可见;pi-web 式「获取可用模型」: 填 Base URL+Key 直接拉端点 /models(未保存也能拉,桥端 __adhoc__ 不落盘),点模型 chip 自动填入。
 - **验证**: settings_page 内嵌 JS `new Function` 语法 OK;`smoke_settings` PASS 8/0;`ui_check` PASS 7/0;`config` 19/0、`providers` 10/0、`dictionary` 11/0;运行中桥(GET /settings mtime 自动刷新)返回 49634B 与磁盘逐字一致,含「模型接入/获取可用模型/快捷填充」全部新标记。
 - **是否需用户测试**: 需。F5 刷新 http://127.0.0.1:8791/settings 即见新布局(页面 mtime 自动更新,无需重启桥);「获取可用模型」的 ad-hoc 分支在 bridge_server.js,需重启桥才完全生效(旧桥会 fallback 到第一个已存行,行为安全)。
+
+## 第一百零五轮(2026-11-06): 模型接入改 pi-web 双栏(左列表树 + 右详情,整页单保存)(ui-model-v3, 本轮 commit)
+- **优化主题**: 用户两轮反馈(「添加端点后跳到翻译服务、没有地方填 Key」→「参考 pi-web 模型页重新设计」),先出模块原型 model-panel-v1.html 又被要求「把整个应用的原型给我」→ settings-app-v1.html(整应用 7 组 + 双栏模型接入 + 底部单保存条),用户批「可以按照这个原型改」→ 实装进设置页。
+- **改动文件**: `core/settings_page.html`:「模型接入」组从卡片式端点行改为 pi-web 双栏——左 300px 列表树(Bing 内置置顶[免Key/兜底徽章] → 端点行(dot/★最优先/已停用) → 缩挂模型行(code) → 「＋添加端点」),右详情四态: 端点详情(名称内联改/Base URL 内联校验/API Key 打码留空保持/模型/测试连接/获取可用模型[拉取≤200→过滤→勾选→「添加所选 N 个模型」克隆行]/Key 池折叠[每把打码+停用/✕+加 Key]) | 模型详情 | 新端点表单(快捷填充 5 项 + ad-hoc 拉模型 chips) | Bing 只读卡(测试);状态机 provOpen/provAddOpen 合并为 mpSel{type:bing|provider|model|new,row};legacy openai 三字段仍折叠;`docs/ui/model-panel-v1.html`(模块原型,留参考)+ `docs/ui/settings-app-v1.html`(整应用原型)。
+- **原因/效果**: 用户「加不了供应商」的交互根因=端点藏在默认收起的 details 里、添加卡默认收着、Key 字段视觉优先级低;现在打开设置页第一屏即双栏,添加/填 Key/拉模型/测试全在右栏一步直达,整页只有一个「保存」,与 pi-web 模型页心智一致。
+- **验证**: 内嵌 JS `new Function` 语法 OK、无 provOpen/provAddOpen 残留;`smoke_settings` PASS 8/0;一次性渲染 harness(smoke 桩+真实 config):双栏渲染(左列表真实端点/模型 + 右端点详情/新端点表单/Bing 卡)3 项全过,共 11/0;`ui_check` 7/0;`config` 19/0、`providers` 10/0、`dictionary` 11/0;lens 诊断仅既有 innerHTML(el helper,非本轮引入)+风格项;活桥 GET /settings 61762B 新页全标记在、GET /api/v1/config 回读用户真实行(deepseek-v4-flash + sk-…打码)正常;桥与 tmp 文件已清理,用户 config.json 未动。
+- **是否需用户测试**: 需(纯 Web 侧): 页面 mtime 自动刷新,浏览器 F5 即见双栏(桥不用重启);「获取可用模型」拉未保存的 ad-hoc 端点走 bridge_server.js 新分支(第 104 轮已 commit),用户旧桥若早于它启动则重启一次桥;试跑: 左侧端点行 → 右栏填 Key(留空=保持原 Key)/「获取可用模型」勾选 → 顶栏保存 → 左栏出现新模型行。

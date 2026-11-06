@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<title>DeadlockLingua 模型面板 — 原型 v1（pi-web 双栏式）</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root {
+    --bg: #0c0e12; --surface: #131920; --surface2: #0e1319; --line: #232a34;
+    --text: #e6eaf0; --dim: #8a93a3; --accent: #e7b96b; --ok: #4e8c7a; --bad: #c2564b; --warn: #d08a3e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 20px 20px 60px; }
+  h1 { font-size: 19px; margin: 0 0 4px; letter-spacing: .5px; }
+  .sub { color: var(--dim); font-size: 12.5px; margin-bottom: 16px; }
+
+  /* ===== 双栏主卡 ===== */
+  .panel {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+    display: grid; grid-template-columns: 300px minmax(0,1fr); overflow: hidden;
+  }
+
+  /* ---- 左栏: 列表 ---- */
+  .list { border-right: 1px solid var(--line); background: var(--surface2); display: flex; flex-direction: column; min-height: 560px; }
+  .list-head { padding: 12px 14px 8px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: var(--dim); }
+  .list-body { flex: 1; overflow-y: auto; padding: 0 8px; }
+
+  .litem {
+    padding: 9px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent;
+    margin-bottom: 4px;
+  }
+  .litem:hover { background: rgba(255,255,255,.03); }
+  .litem.sel { background: rgba(231,185,107,.09); border-color: rgba(231,185,107,.35); }
+  .litem .name { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+  .litem .url { color: var(--dim); font-size: 11px; font-family: ui-monospace, Consolas, monospace; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--line); }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.off { background: var(--line); }
+  .badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--dim); flex: none; font-weight: 400;
+  }
+  .badge.free { color: var(--ok); border-color: rgba(78,140,122,.5); }
+  .badge.fallback { color: var(--accent); border-color: rgba(231,185,107,.4); }
+  /* 端点下缩进的模型行(pi-web 式树) */
+  .mrow {
+    margin: 2px 0 2px 26px; padding: 5px 9px; border-radius: 7px; cursor: pointer;
+    font-size: 12.5px; color: var(--dim); border: 1px solid transparent;
+  }
+  .mrow:hover { background: rgba(255,255,255,.03); }
+  .mrow.sel { background: rgba(231,185,107,.09); border-color: rgba(231,185,107,.35); color: var(--text); }
+  .mrow code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: var(--text); }
+  .list-add {
+    margin: 8px; padding: 9px; border: 1px dashed var(--line); border-radius: 9px;
+    color: var(--accent); font-size: 13px; cursor: pointer; text-align: center; font-weight: 600;
+  }
+  .list-add:hover { border-color: rgba(231,185,107,.5); background: rgba(231,185,107,.05); }
+
+  /* ---- 右栏: 详情 ---- */
+  .detail { padding: 18px 20px; min-height: 560px; }
+  .d-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .d-head .title { font-size: 16px; font-weight: 700; }
+  .d-head .title input { width: 150px; display: inline-block; padding: 3px 6px; font-size: 14px; }
+  .d-sub { color: var(--dim); font-size: 12px; margin-bottom: 14px; }
+  .d-sub code { color: var(--accent); font-size: 11.5px; }
+
+  .fgrid { display: grid; gap: 10px; }
+  .frow { display: grid; grid-template-columns: 110px minmax(0,1fr); gap: 10px; align-items: center; }
+  .frow label { color: var(--text); font-size: 13px; }
+  .frow small { display: block; color: var(--dim); font-size: 11px; margin-top: 1px; }
+  input, select {
+    width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--surface2); color: var(--text); font: inherit;
+  }
+  input:focus, select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  input.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  select { appearance: none; }
+
+  .btnrow { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+  button {
+    padding: 7px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #0c0e12; font: inherit; font-weight: 600; cursor: pointer; font-size: 13px;
+  }
+  button.ghost { background: transparent; color: var(--accent); }
+  button.danger { border-color: var(--bad); color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; }
+  .res { font-size: 12px; color: var(--dim); }
+  .res.ok { color: var(--ok); } .res.bad { color: var(--bad); }
+
+  /* 模型拉取区(pi-web: fetch → filter + checkbox list + add selected) */
+  .fetchbox { border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); padding: 12px 14px; margin-top: 6px; }
+  .fetchbox .fb-head { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: .5px; margin-bottom: 9px; }
+  .filter { margin-bottom: 8px; }
+  .mlist { max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .mi {
+    display: flex; align-items: center; gap: 9px; padding: 7px 10px; cursor: pointer;
+    border-top: 1px solid rgba(255,255,255,.04);
+  }
+  .mi:first-child { border-top: 0; }
+  .mi input { width: 15px; height: 15px; accent-color: var(--accent); flex: none; }
+  .mi .mid { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mi .mhint { margin-left: auto; color: var(--dim); font-size: 11px; flex: none; }
+  .mi.sel .mid { color: var(--accent); }
+  .fb-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 9px; gap: 10px; }
+  .fb-foot .cnt { color: var(--dim); font-size: 11.5px; }
+
+  /* Key 池(折叠) */
+  details.keys { margin-top: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface2); }
+  details.keys summary {
+    cursor: pointer; list-style: none; padding: 9px 12px; font-size: 12.5px; color: var(--dim); user-select: none;
+  }
+  details.keys summary::-webkit-details-marker { display: none; }
+  details.keys .kbody { padding: 4px 12px 12px; display: grid; gap: 7px; }
+  .krow { display: flex; gap: 8px; align-items: center; }
+  .krow input { flex: 1; }
+  .krow .kmeta { font-size: 11px; color: var(--dim); width: 64px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+  .krow button { padding: 4px 10px; font-size: 12px; }
+
+  /* Bing 内置详情 */
+  .bing-card {
+    border: 1px solid rgba(78,140,122,.4); border-radius: 10px; background: rgba(78,140,122,.07);
+    padding: 14px 16px; font-size: 13px; color: var(--text); line-height: 1.7;
+  }
+  .bing-card b { color: var(--ok); }
+
+  .empty { color: var(--dim); text-align: center; padding: 60px 0; font-size: 13px; }
+
+  /* 底部保存条(整页一个保存, pi-web 式) */
+  .savebar {
+    margin-top: 14px; display: flex; align-items: center; gap: 14px; justify-content: flex-end;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); padding: 11px 14px;
+  }
+  .savebar .smsg { margin-right: auto; font-size: 12.5px; color: var(--dim); }
+  .savebar .smsg.warn { color: var(--warn); }
+
+  .note {
+    color: var(--dim); font-size: 12px; background: var(--surface2);
+    border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 9px 12px; margin: 14px 0 0;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>模型面板 — 原型 v1（参照 pi-web 模型页：左列表 + 右详情，整页一个「保存」）</h1>
+  <div class="sub">本原型 = 设置页「模型接入」模块的新形态（替换第 104 轮的卡片+行式布局）。左栏 = 端点列表（Bing 内置置顶，下挂模型树）；右栏 = 详情/编辑。纯前端 mock，接口形状与现有 <code>/api/v1/config</code>、<code>/api/v1/providers/test</code>、<code>/api/v1/providers/models</code> 一致。</div>
+
+  <div class="panel">
+    <!-- ============ 左栏: 列表 ============ -->
+    <div class="list">
+      <div class="list-head">模型端点</div>
+      <div class="list-body" id="listBody"></div>
+      <div class="list-add" id="addBtn">＋ 添加端点</div>
+    </div>
+
+    <!-- ============ 右栏: 详情 ============ -->
+    <div class="detail" id="detail">
+      <div class="empty">← 在左侧选择端点或模型</div>
+    </div>
+  </div>
+
+  <div class="savebar">
+    <span class="smsg" id="smsg">改动只在内存中，点「保存」后写入 config.json 并生效</span>
+    <button class="ghost" id="cancelBtn">放弃更改</button>
+    <button id="saveBtn">保存</button>
+  </div>
+
+  <div class="note">
+    交互说明（与 pi-web 对齐处）：① 左栏端点下缩进挂模型行，点端点/模型切右栏；② 端点详情含 名称(可改)/Base URL/API Key(打码,留空=保持原值)/Key 池(折叠)/测试/获取可用模型(拉取→过滤→勾选→「添加所选 N 个模型」= 每个所选模型建一条新端点行，复用同 URL+Key)；③ 删除端点为两步确认；④ 整页单保存（pi-web footer 模式），保存后状态条变绿。
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------- mock 数据(与 config.json openai.providers 行格式一致) ----------
+var DING = 0;
+var state = {
+  selection: { type: "provider", name: "DeepSeek" }, // provider | model | bing | new
+  dirty: false,
+  savedFlash: false,
+};
+var data = {
+  bing: { id: "bing", name: "Bing Translator（内置免费）" },
+  rows: [
+    {
+      id: "r1", name: "DeepSeek", builtin: false, enabled: true,
+      baseUrl: "https://api.deepseek.com", model: "deepseek-chat",
+      keys: [
+        { id: "k1", mask: "sk-…3f8a", value: "sk-e2e-live-test-value", enabled: true, lastTest: "412ms · 2026-11-03" },
+        { id: "k2", mask: "sk-…c91d", value: "", enabled: true, lastTest: "" },
+      ],
+    },
+    {
+      id: "r2", name: "本地 Ollama", builtin: false, enabled: true,
+      baseUrl: "http://127.0.0.1:11434/v1", model: "llama3:8b", keys: [],
+    },
+    {
+      id: "r3", name: "备用网关", builtin: false, enabled: false,
+      baseUrl: "https://gw.example.com/v1", model: "gpt-4o-mini", keys: [{ id: "k3", mask: "sk-…7b21", value: "", enabled: false }],
+    },
+  ],
+};
+// 假 /models 目录
+var MODELS_DB = {
+  "deepseek": ["deepseek-chat","deepseek-reasoner","deepseek-v4-pro","deepseek-v4-flash","deepseek-coder"],
+  "openai": ["gpt-4o","gpt-4o-mini","gpt-4.1","o4-mini"],
+  "ollama": ["llama3:8b","qwen2.5:7b","mistral:8b","phi3:3.8b"],
+  default: ["model-a","model-b","model-c"],
+};
+var NEW_ID = 0;
+
+function $id(x) { return document.getElementById(x); }
+function setMsg(t, cls) { var s = $id("smsg"); s.textContent = t; s.className = "smsg" + (cls ? " " + cls : ""); }
+function markDirty() { state.dirty = true; state.savedFlash = false; setMsg("有未保存改动：点「保存」写入 config.json", "warn"); }
+
+// ---------- 左栏渲染 ----------
+function renderList() {
+  var b = $id("listBody");
+  b.innerHTML = "";
+  // Bing 内置(置顶,不可删)
+  var bi = el("div", "litem" + (sel().type === "bing" ? " sel" : ""),
+    el("div", "name", [dot("ok"), el("span", null, "Bing Translator"), el("span", "badge free", "免Key"), el("span", "badge fallback", "兜底")]),
+    el("div", "url", "内置 · 公共接口 · 所有自定义端点失败后自动使用"));
+  bi.onclick = function () { state.selection = { type: "bing" }; renderAll(); };
+  b.appendChild(bi);
+  data.rows.forEach(function (r) {
+    var hasKey = r.keys.some(function (k) { return k.value || k.mask; }) || r.keys.length === 0;
+    var dv = r.enabled ? (hasKey ? "ok" : "warn") : "off";
+    var it = el("div", "litem" + (sel().type === "provider" && sel().name === r.name ? " sel" : ""),
+      el("div", "name", [dot(dv), el("span", null, r.name),
+        r.enabled ? null : el("span", "badge", "已停用")]),
+      el("div", "url", r.baseUrl));
+    it.onclick = function () { state.selection = { type: "provider", name: r.name }; renderAll(); };
+    b.appendChild(it);
+    // 端点下的模型行(pi-web 式缩进树:一行=一个端点=一个模型)
+    var mr = el("div", "mrow" + (sel().type === "model" && sel().name === r.name ? " sel" : ""),
+      el("code", null, r.model));
+    mr.title = r.name + " 当前模型";
+    mr.onclick = function (e) { e.stopPropagation(); state.selection = { type: "model", name: r.name }; renderAll(); };
+    b.appendChild(mr);
+  });
+}
+function sel() { return state.selection; }
+function dot(cls) { var d = document.createElement("span"); d.className = "dot " + cls; return d; }
+function el(tag, cls, kids) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  var arr = kids == null ? [] : Array.isArray(kids) ? kids : [kids];
+  arr.forEach(function (k) {
+    if (k == null) return;
+    e.appendChild(typeof k === "string" ? document.createTextNode(k) : k);
+  });
+  return e;
+}
+
+// ---------- 右栏渲染 ----------
+function renderAll() { renderList(); renderDetail(); }
+function findRow(name) { return data.rows.filter(function (r) { return r.name === name; })[0]; }
+
+function renderDetail() {
+  var s = sel();
+  var d = $id("detail");
+  d.innerHTML = "";
+  if (s.type === "bing") { renderBing(d); return; }
+  if (s.type === "new") { renderNew(d); return; }
+  var r = findRow(s.name);
+  if (!r) { d.innerHTML = ""; d.appendChild(el("div", "empty", [document.createTextNode("端点不存在（可能已删除）")])); return; }
+  if (s.type === "model") { renderModel(d, r); return; }
+  renderProvider(d, r);
+}
+
+function renderBing(d) {
+  d.appendChild(el("div", "d-head", [el("div", "title", "Bing Translator（内置免费）")]));
+  var c = el("div", "bing-card", [
+    document.createTextNode("免 Key、免配置，始终有效。"),
+    el("br"),
+    document.createTextNode("定位：兜底。"), el("b", null, "所有自定义端点（行序回退）全部失败后自动轮到它"),
+    document.createTextNode(" —— 它不占行、不排回退顺序，不用管。"),
+  ]);
+  d.appendChild(c);
+  var brs = resSpan(null);
+  var bt = el("button", "ghost", [document.createTextNode("测试连接")]);
+  d.appendChild(el("div", "btnrow", [bt, brs]));
+  bt.onclick = function () { fakeLat(bt, function () { brs.textContent = "OK · 公共接口可用"; brs.className = "res ok"; }); };
+}
+
+function renderProvider(d, r) {
+  var h = el("div", "d-head", [
+    el("span", "title", r.name),
+    el("span", "badge", "端点"),
+    null,
+  ]);
+  var toggle = el("button", "ghost", [document.createTextNode(r.enabled ? "停用端点" : "启用端点")]);
+  toggle.onclick = function () { r.enabled = !r.enabled; markDirty(); renderAll(); };
+  h.appendChild(toggle);
+  var del = el("button", "danger ghost", [document.createTextNode("删除端点")]);
+  var delSpan = el("span", "res", "");
+  del.onclick = function () {
+    if (del.dataset.arm) {
+      data.rows = data.rows.filter(function (x) { return x !== r; });
+      delete del.dataset.arm; del.textContent = "删除端点"; delSpan.textContent = "";
+      state.selection = { type: "bing" }; markDirty(); renderAll();
+    } else {
+      del.dataset.arm = "1"; del.textContent = "再点一次确认删除";
+      setTimeout(function () { del.dataset.arm = ""; del.textContent = "删除端点"; delSpan.textContent = ""; renderList(); }, 3000);
+    }
+  };
+  h.appendChild(del); h.appendChild(delSpan);
+  d.appendChild(h);
+  d.appendChild(el("div", "d-sub", [
+    document.createTextNode("回退顺序：端点从上到下依次尝试（上一行全挂才试下一行），全部失败 → 内置 Bing 兜底。Key 池内多 Key 自动轮询。"),
+  ]));
+
+  // 字段区
+  var g = el("div", "fgrid");
+  g.appendChild(frow("显示名称",
+    inp("text", r.name, "如 DeepSeek"),
+    function (v) { var o = findRow(r.name); o.name = v; r = o; markDirty(); renderList(); }, null));
+  g.appendChild(frow("Base URL",
+    inp("text", r.baseUrl, "如 https://api.deepseek.com"),
+    function (v) { findRow(r.name).baseUrl = v; markDirty(); }, "mono"));
+  g.appendChild(frow("API Key",
+    inp("text", keyMaskOf(r), r.keys.length ? "留空 = 保持原 Key" : "免 Key 端点可留空"),
+    function (v) { if (v) { var kk = r.keys[0]; if (!kk) { kk = { id: "k" + (++NEW_ID), value: v, mask: maskLike(v), enabled: true }; r.keys.unshift(kk); } else { kk.value = v; kk.mask = maskLike(v); } markDirty(); } }, "mono"));
+  g.appendChild(frow("模型",
+    inp("text", r.model, "如 deepseek-chat"),
+    function (v) { findRow(r.name).model = v || findRow(r.name).model; markDirty(); }, "mono"));
+  d.appendChild(g);
+
+  // 动作行: 测试 + 获取可用模型
+  var tr = el("div", "btnrow");
+  var tbtn = el("button", "ghost", [document.createTextNode("测试连接")]);
+  var tres = resSpan(null);
+  tbtn.onclick = function () {
+    tbtn.disabled = true; tbtn.textContent = "测试中…";
+    fakeLat(tbtn, function () {
+      tbtn.disabled = false; tbtn.textContent = "测试连接";
+      var ok = !!r.baseUrl;
+      tres.textContent = ok ? "OK · 247ms · " + r.model : "失败 · Base URL 不可达";
+      tres.className = "res " + (ok ? "ok" : "bad");
+    });
+  };
+  tr.appendChild(tbtn); tr.appendChild(tres);
+  d.appendChild(tr);
+
+  // 获取可用模型(折叠, pi-web 式: 拉取→过滤→勾选→添加所选)
+  var fb = el("details", "keys fetchbox");
+  var sum = el("summary", null, "获取可用模型（从端点 /models 拉取）");
+  var body = el("div", "kbody");
+  var fbtn = el("button", "ghost", [document.createTextNode("拉取模型列表")]);
+  var fhold = el("div", "res", "未拉取");
+  body.appendChild(fbtn); body.appendChild(fhold);
+  fb.appendChild(sum); fb.appendChild(body);
+  d.appendChild(fb);
+  fbtn.onclick = function () {
+    fbtn.disabled = true; fbtn.textContent = "拉取中…";
+    fakeLat(fbtn, function () {
+      fbtn.disabled = false; fbtn.textContent = "重新拉取";
+      fhold.innerHTML = "";
+      var base = (r.baseUrl || "").toLowerCase();
+      var list = MODELS_DB.default;
+      for (var k in MODELS_DB) if (base.indexOf(k) !== -1) { list = MODELS_DB[k]; break; }
+      var existing = new Set(data.rows.map(function (x) { return x.model; }));
+      var flt = inp("text", "", "过滤模型…");
+      var mlist = el("div", "mlist");
+      var selCount = 0;
+      function drawModels() {
+        mlist.innerHTML = "";
+        var f = flt.value.toLowerCase();
+        list.filter(function (m) { return m.indexOf(f) !== -1; }).forEach(function (m) {
+          var added = existing.has(m);
+          var mi = el("div", "mi", [
+            (function () { var cb = el("input"); cb.type = "checkbox"; cb.disabled = added; cb.checked = added;
+              cb.onchange = function () { mi.classList.toggle("sel", cb.checked); selCount = countSel(); updAdd(); }; return cb; })(),
+            el("span", "mid", m),
+            el("span", "mhint", added ? "已添加" : ""),
+          ]);
+          mlist.appendChild(mi);
+        });
+      }
+      flt.oninput = drawModels;
+      fhold.appendChild(flt); fhold.appendChild(mlist);
+      var foot = el("div", "fb-foot");
+      var cnt = el("span", "cnt", "");
+      var addb = el("button", null, [document.createTextNode("添加所选模型")]);
+      addb.disabled = true;
+      function countSel() { return mlist.querySelectorAll("input[type=checkbox]:not(:disabled)").reduce(function (n, c) { return n + (c.checked ? 1 : 0); }, 0); }
+      function updAdd() { var n = countSel(); addb.disabled = n === 0; addb.textContent = n ? "添加所选 " + n + " 个模型" : "添加所选模型"; }
+      addb.onclick = function () {
+        var n = 0;
+        mlist.querySelectorAll("input[type=checkbox]:not(:disabled)").forEach(function (c, i) {
+          // 找到该 checkbox 对应的模型名
+        });
+        // 重新计算勾选的模型
+        var picked = [];
+        mlist.querySelectorAll(".mi").forEach(function (row) {
+          var cb = row.querySelector("input");
+          if (cb && !cb.disabled && cb.checked) picked.push(row.querySelector(".mid").textContent);
+        });
+        picked.forEach(function (m) {
+          data.rows.push({
+            id: "n" + (++NEW_ID), name: r.name + " · " + m, builtin: false, enabled: true,
+            baseUrl: r.baseUrl, model: m,
+            keys: r.keys.map(function (k) { return { id: "k" + (++NEW_ID), value: k.value || "", mask: k.mask || "", enabled: true, lastTest: "" }; }),
+          });
+          n++;
+        });
+        if (n) {
+          existing = new Set(data.rows.map(function (x) { return x.model; }));
+          markDirty(); drawModels();
+          setMsg("已添加 " + n + " 个模型端点（同 URL+Key，各自独立行）— 未保存", "warn");
+          renderAll();
+        }
+      };
+      foot.appendChild(cnt); foot.appendChild(addb);
+      mlist.parentElement && fhold.appendChild(foot);
+      drawModels(); updAdd();
+    });
+  };
+
+  // Key 池(折叠)
+  var kd = el("details", "keys");
+  kd.appendChild(el("summary", null, "Key 池（" + r.keys.length + " 把，自动轮询）"));
+  var kb = el("div", "kbody");
+  if (!r.keys.length) kb.appendChild(el("div", "res", "免 Key 端点（如本地 Ollama）— 无需配置"));
+  r.keys.forEach(function (k, i) {
+    var kr = el("div", "krow", [
+      el("span", "kmeta", k.mask || (k.value ? maskLike(k.value) : "（空）")),
+      inp("text", k.value || "********", k.mask ? "当前: " + k.mask + " · 留空保持" : ""),
+    ]);
+    var v = kr.querySelectorAll("input")[0];
+    v.oninput = function () { if (v.value && v.value !== "********") { k.value = v.value; k.mask = maskLike(v.value); markDirty(); } };
+    var rm = el("button", "ghost danger", [document.createTextNode("✕")]);
+    rm.onclick = function () { r.keys.splice(i, 1); markDirty(); renderAll(); };
+    kr.appendChild(rm);
+    kb.appendChild(kr);
+  });
+  var addk = el("button", "ghost", [document.createTextNode("＋ 再加一把 Key（高级）")]);
+  addk.style.width = "auto";
+  addk.onclick = function () { r.keys.push({ id: "k" + (++NEW_ID), value: "", mask: "", enabled: true }); markDirty(); renderAll(); };
+  kb.appendChild(addk);
+  kd.appendChild(kb);
+  if (r.keys.length > 1) kd.setAttribute("open", "");
+  d.appendChild(kd);
+}
+
+function renderModel(d, r) {
+  d.appendChild(el("div", "d-head", [
+    el("div", "title", [el("code", null, r.model)]),
+    el("span", "badge", "模型"),
+  ]));
+  d.appendChild(el("div", "d-sub", [
+    document.createTextNode("属于端点 "), el("b", null, r.name), document.createTextNode(" · "),
+    el("code", null, r.baseUrl),
+  ]));
+  var tr = el("div", "btnrow");
+  var t = el("button", "ghost", [document.createTextNode("测试这个模型")]);
+  var rs = resSpan(null);
+  t.onclick = function () {
+    t.disabled = true; t.textContent = "测试中…";
+    fakeLat(t, function () {
+      t.disabled = false; t.textContent = "测试这个模型";
+      rs.textContent = "OK · 1.8s · 模型可对话"; rs.className = "res ok";
+    });
+  };
+  tr.appendChild(t); tr.appendChild(rs);
+  d.appendChild(tr);
+  var back = el("button", "ghost", [document.createTextNode("← 回到端点设置")]);
+  back.onclick = function () { state.selection = { type: "provider", name: r.name }; renderAll(); };
+  d.appendChild(back);
+}
+
+function renderNew(d) {
+  d.appendChild(el("div", "d-head", [el("div", "title", "新端点"), el("span", "badge", "未保存")]));
+  d.appendChild(el("div", "d-sub", [document.createTextNode("填 Base URL + 模型即可；Key 可留空（免 Key 端点如本地 Ollama）。填好后可直接拉模型列表 / 测试，再点底部「保存」。")]));
+  var g = el("div", "fgrid");
+  var nm = inp("text", "", "显示名称（可留空）");
+  var bu = inp("text", "", "Base URL，如 https://api.deepseek.com");
+  var ky = inp("text", "", "API Key（留空 = 免 Key）");
+  var mo = inp("text", "", "模型，如 deepseek-chat");
+  g.appendChild(frow("显示名称", nm, function () {}, null));
+  g.appendChild(frow("Base URL", bu, function () {}, "mono"));
+  g.appendChild(frow("API Key", ky, function () {}, "mono"));
+  g.appendChild(frow("模型", mo, function () {}, "mono"));
+  // 快捷填充
+  var qs = document.createElement("select");
+  [["自定义", ""], ["DeepSeek", "https://api.deepseek.com"], ["OpenAI", "https://api.openai.com/v1"],
+   ["Ollama 本地(免Key)", "http://127.0.0.1:11434/v1"], ["OneAPI 网关", ""]].forEach(function (p) {
+     var o = document.createElement("option"); o.textContent = "快捷填充：" + p[0]; o.value = p[1]; qs.appendChild(o);
+   });
+  qs.onchange = function () { if (qs.value) bu.value = qs.value; markDirty(); };
+  var f1 = el("div", "frow", [el("label", null, "快捷填充"), qs]);
+  g.insertBefore(f1, g.firstChild);
+  d.appendChild(g);
+
+  var tr = el("div", "btnrow");
+  var fb = el("button", "ghost", [document.createTextNode("获取可用模型")]);
+  var mh = el("div", "res", "拉取后点模型填入下方「模型」框");
+  var chips = el("div", "btnrow");
+  fb.onclick = function () {
+    if (!bu.value) { mh.textContent = "先填 Base URL"; mh.className = "res bad"; return; }
+    fb.disabled = true; fb.textContent = "拉取中…"; chips.innerHTML = "";
+    fakeLat(fb, function () {
+      fb.disabled = false; fb.textContent = "重新拉取";
+      var base = bu.value.toLowerCase();
+      var list = MODELS_DB.default;
+      for (var k in MODELS_DB) if (base.indexOf(k) !== -1) { list = MODELS_DB[k]; break; }
+      mh.textContent = ""; mh.className = "res";
+      list.forEach(function (m) {
+        var c = el("button", "ghost", [document.createTextNode(m)]);
+        c.onclick = function () { mo.value = m; };
+        chips.appendChild(c);
+      });
+      mh.textContent = "点一个填入「模型」框";
+    });
+  };
+  tr.appendChild(fb); tr.appendChild(mh);
+  d.appendChild(tr);
+  d.appendChild(chips);
+
+  var ok = el("button", null, [document.createTextNode("加入端点列表")]);
+  ok.onclick = function () {
+    if (!bu.value.trim()) { setMsg("Base URL 必填", "warn"); return; }
+    if (!mo.value.trim()) { setMsg("模型必填", "warn"); return; }
+    data.rows.push({
+      id: "n" + (++NEW_ID),
+      name: nm.value.trim() || mo.value.trim(),
+      builtin: false, enabled: true,
+      baseUrl: bu.value.trim(), model: mo.value.trim(),
+      keys: ky.value.trim() ? [{ id: "k" + (++NEW_ID), value: ky.value.trim(), mask: maskLike(ky.value.trim()), enabled: true }] : [],
+    });
+    state.selection = { type: "provider", name: data.rows[data.rows.length - 1].name };
+    markDirty(); renderAll();
+  };
+  d.appendChild(ok);
+  var cancel = el("button", "ghost", [document.createTextNode("取消")]);
+  cancel.onclick = function () { state.selection = { type: "bing" }; renderAll(); };
+  var cr = el("div", "btnrow"); cr.appendChild(cancel); d.appendChild(cr);
+}
+
+// ---------- 小工具 ----------
+function frow(label, input, onchange, cls) {
+  var i = input;
+  i.oninput = function () { onchange && onchange(i.value, i); };
+  if (cls === "密码") i.type = "text";
+  return el("div", "frow", [el("label", null, label), i]);
+}
+function inp(type, val, ph, cls) {
+  var i = document.createElement("input");
+  i.type = type; i.value = val; i.placeholder = ph || "";
+  if (cls) i.className = cls;
+  return i;
+}
+function keyMaskOf(r) {
+  var k = r.keys[0];
+  return (k && (k.mask || maskLike(k.value || ""))) || "";
+}
+function maskLike(v) {
+  v = String(v || "");
+  if (v.length <= 8) return v.slice(0, 2) + "…";
+  return v.slice(0, 3) + "…" + v.slice(-4);
+}
+function resSpan(txt) { var s = el("span", "res", txt || ""); return s; }
+function fakeLat(btn, fn, ms) {
+  var t = ms || (240 + Math.random() * 500);
+  setTimeout(fn, t);
+}
+
+// ---------- 保存条 ----------
+$id("saveBtn").onclick = function () {
+  state.dirty = false;
+  setMsg("已保存 " + new Date().toLocaleTimeString() + "（mock：实际 POST /api/v1/config，读回后服务端把打码哨兵还原成原 Key）");
+  state.savedFlash = true;
+};
+$id("cancelBtn").onclick = function () {
+  // mock: 重拉 GET /api/v1/config 复原
+  state.dirty = false;
+  setMsg("已放弃改动，恢复到上次保存的内容");
+};
+
+$id("addBtn").onclick = function () { state.selection = { type: "new" }; renderAll(); };
+
+renderAll();
+</script>
+</body>
+</html>
