@@ -544,10 +544,12 @@ function applyOpenaiProviders(cfg, incomingRows) {
         const prev = kid ? kbyId.get(kid) : null;
         let value = typeof kin.value === "string" ? kin.value : (prev ? prev.value : "");
         if (!value) return;
-        // 哨兵无原值(新 Key 传 "********" 或打码描述符) → 丢弃,绝不把字面哨兵存成 Key
-        if (!prev && (value === "********" || value.indexOf("…") !== -1)) return;
-        // 打码哨兵:回传的就是 GET 给过的描述符/占位符 → 用库里明文
-        if (prev && (value === "********" || value === maskKeyValue(prev.value) || value.indexOf("…") !== -1)) {
+        // 哨兵无原值(新 Key 传 "********" 或打码描述符,含编码损坏形态) → 丢弃,绝不把字面哨兵存成 Key
+        // 损坏形态:打码串里的 "…" 在传输中被编码管道破坏成 U+FFFD(替换符),形如 "sk-\uFFFD\uFFFD6787"
+        const corrupted = value.indexOf("\uFFFD") !== -1;
+        if (!prev && (value === "********" || value.indexOf("…") !== -1 || corrupted)) return;
+        // 打码哨兵:回传的就是 GET 给过的描述符/占位符/损坏描述符 → 用库里明文
+        if (prev && (value === "********" || value === maskKeyValue(prev.value) || value.indexOf("…") !== -1 || corrupted)) {
           value = prev.value;
         }
         row.keys.push({ id: kid || ("k" + row.keys.length + Math.random().toString(36).slice(2, 5)), value: value, enabled: kin.enabled !== false });

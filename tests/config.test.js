@@ -209,5 +209,20 @@ t("新 Key 明文字 → 存库;旧行打码哨兵 → 保留原值", () => {
   assert.strictEqual(row.keys.find(function (k) { return k.id === "kn"; }).value, "sk-new-plain", "新明文字入库");
 });
 
+t("传输管道把打码串的 … 损坏成 U+FFFD → 仍识别为哨兵,绝不当明文入库(回环事故回归)", () => {
+  // 有原值:损坏描述符 → 保留库里明文
+  const out1 = config.applyMaskedUpdate(withKeys(), {
+    openai: { providers: [{ id: "p1", name: "A", baseUrl: "https://a.example", model: "m", enabled: true,
+      keys: [{ id: "k1", value: "sk-\uFFFD\uFFFD6787", enabled: true }] }] },
+  });
+  assert.strictEqual(out1.openai.providers.find(function (r) { return r.id === "p1"; }).keys[0].value, "sk-row-real", "损坏描述符保留原值");
+  // 无原值:损坏描述符 → 丢弃,不把字面 U+FFFD 存成 Key
+  const out2 = config.applyMaskedUpdate(withKeys(), {
+    openai: { providers: [{ id: "pn2", name: "N2", baseUrl: "https://n2.example", model: "m", enabled: true,
+      keys: [{ id: "nk", value: "sk-\uFFFD\uFFFD0000", enabled: true }] }] },
+  });
+  assert.strictEqual(out2.openai.providers.find(function (r) { return r.id === "pn2"; }).keys.length, 0, "无原值的损坏描述符不下沉");
+});
+
 console.log("\npassed=" + passed + " failed=" + failed);
 if (failed > 0) process.exit(1);

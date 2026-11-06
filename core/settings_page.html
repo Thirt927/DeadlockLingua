@@ -526,10 +526,10 @@ function provDetailProvider(r) {
   en.addEventListener("click", function () { r.enabled = !r.enabled; provDirty = true; renderProvSection(); });
   const up = el("button", { class: "ghost", text: "↑", title: "提高回退优先级" });
   up.disabled = i0 <= 0;
-  up.addEventListener("click", function () { if (i0 > 0) { provRows[i0 - 1] = r; provRows[i0] = provRows[i0 - 1]; provDirty = true; renderProvSection(); } });
+  up.addEventListener("click", function () { if (i0 > 0) { const t = provRows[i0 - 1]; provRows[i0 - 1] = provRows[i0]; provRows[i0] = t; provDirty = true; renderProvSection(); } });
   const dn = el("button", { class: "ghost", text: "↓", title: "降低回退优先级" });
   dn.disabled = i0 < 0 || i0 >= provRows.length - 1;
-  dn.addEventListener("click", function () { if (i0 < provRows.length - 1) { provRows[i0 + 1] = r; provRows[i0] = provRows[i0 + 1]; provDirty = true; renderProvSection(); } });
+  dn.addEventListener("click", function () { if (i0 < provRows.length - 1) { const t = provRows[i0 + 1]; provRows[i0 + 1] = provRows[i0]; provRows[i0] = t; provDirty = true; renderProvSection(); } });
   const del = el("button", { class: "ghost", text: "删除端点" });
   del.addEventListener("click", function () {
     if (del.dataset.arm) {
@@ -1175,8 +1175,10 @@ async function load() {
     renderChips();
     syncSnapshot();
     setStatus("已载入", "ok");
+    document.title = "设置 · 端点 " + provRows.length + " 行";
   } catch (e) {
     setStatus("载入失败:" + (e && e.message), "bad");
+    document.title = "设置 · 载入失败";
   }
 }
 
@@ -1265,6 +1267,7 @@ async function save() {
     renderChips();
     syncSnapshot();
     setStatus("已保存(游戏内下一条消息生效)" + (hadProv ? " · 端点列表已更新" : ""), "ok");
+    document.title = "设置 · 已保存";
   } catch (e) {
     saveStatus("保存失败: " + (e && e.message) + " —— 改动仍在页面,点「保存」重试", "bad");
   } finally {
