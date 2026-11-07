@@ -341,11 +341,18 @@ let pageDirty = false;
 function formSnapshot() {
   const snap = {};
   SPEC.forEach((sec) => sec.fields.forEach((f) => {
-    const row = document.getElementById(idOf(f.key)).closest(".row");
-    snap[f.key] = JSON.stringify(readField(f, row));
+    const row = rowOf(f.key);
+    snap[f.key] = row ? JSON.stringify(readField(f, row)) : "";
   }));
   snap.__providers = JSON.stringify(serializeRows());
   return JSON.stringify(snap);
+}
+// 字段行查询:查不到就返回 null(而不是让整页在 .closest 上抛异常)
+// 第 100 轮引入的 formSnapshot() 就死在 type=providers 的控件组没有 idOf(key) 这个 id 上
+// → 载入收尾抛异常(标题/状态显示「载入失败」)+ validateAll/save 同样抛 → 保存永不发出(第 106 轮 Bug 2 根因)
+function rowOf(key) {
+  const node = document.getElementById(idOf(key));
+  return node ? node.closest(".row") : null;
 }
 function updateDirtyUI() {
   pageDirty = savedSnapshot !== "" && formSnapshot() !== savedSnapshot;
@@ -428,7 +435,9 @@ function buildProvidersSection() {
   mp.appendChild(detail);
   body.appendChild(mp);
   d.appendChild(body);
-  renderProvSection();
+  // 不在这里 renderProvSection():此刻本节还未挂到 #form,getElementById("provRowsBox") 必为 null,
+  // 两个渲染函数会静默早退 → 载入后左侧列表/右栏全空(第 106 轮 Bug 1 根因)。
+  // 由 render() 在 appendChild 之后再调一次。
   return d;
 }
 
@@ -994,7 +1003,7 @@ function buildField(f) {
   } else if (f.type === "providers") {
     // 复选框组代替 CSV 手输(原来要自己敲 "microsoft,deepl" 并记得逗号)
     const curList = Array.isArray(cur) ? cur.slice() : [];
-    const box = el("div", { class: "checks" });
+    const box = el("div", { class: "checks", id: id });
     PROVIDERS.forEach((p) => {
       const cb = el("input", { type: "checkbox", id: id + "_" + p });
       cb.checked = curList.indexOf(p) >= 0;
@@ -1099,6 +1108,8 @@ function render() {
   form.textContent = "";
   // v2.3.1: 模型接入(端点 + Key)是第一段,先于翻译服务 —— 添加/管理 Key 的人第一眼就该看到它
   form.appendChild(buildProvidersSection());
+  // 必须在本节已挂到 #form 之后才渲染左右两栏(Bug 1:早渲染会因查不到 provRowsBox 静默早退)
+  renderProvSection();
   SPEC.forEach((sec) => {
     const d = el("details", { class: "group" });
     if (sec.open) d.setAttribute("open", "");
@@ -1186,7 +1197,8 @@ async function load() {
 function validateAll() {
   let bad = 0;
   SPEC.forEach((sec) => sec.fields.forEach((f) => {
-    const row = document.getElementById(idOf(f.key)).closest(".row");
+    const row = rowOf(f.key);
+    if (!row) return; // 控件不在 DOM(legacy 折叠/未渲染)时不拦保存
     const main = row.querySelector("input, select");
     let raw;
     if (f.type === "lang") {
@@ -1225,7 +1237,8 @@ async function save() {
   let clearKey = false;
   SPEC.forEach((sec) => {
     sec.fields.forEach((f) => {
-      const row = document.getElementById(idOf(f.key)).closest(".row");
+      const row = rowOf(f.key);
+      if (!row) return; // 控件不在 DOM → 不下发该字段(保持服务端原值)
       const v = readField(f, row);
       if (v && v.clear) { clearKey = true; return; }
       if (v && typeof v === "object" && "value" in v) {

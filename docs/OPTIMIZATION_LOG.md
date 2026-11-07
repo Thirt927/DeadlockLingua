@@ -2326,18 +2326,20 @@ ode -e "JSON.parse(...)" 通过)。
 - **改动文件**: `core/settings_page.html`:「模型接入」组从卡片式端点行改为 pi-web 双栏——左 300px 列表树(Bing 内置置顶[免Key/兜底徽章] → 端点行(dot/★最优先/已停用) → 缩挂模型行(code) → 「＋添加端点」),右详情四态: 端点详情(名称内联改/Base URL 内联校验/API Key 打码留空保持/模型/测试连接/获取可用模型[拉取≤200→过滤→勾选→「添加所选 N 个模型」克隆行]/Key 池折叠[每把打码+停用/✕+加 Key]) | 模型详情 | 新端点表单(快捷填充 5 项 + ad-hoc 拉模型 chips) | Bing 只读卡(测试);状态机 provOpen/provAddOpen 合并为 mpSel{type:bing|provider|model|new,row};legacy openai 三字段仍折叠;`docs/ui/model-panel-v1.html`(模块原型,留参考)+ `docs/ui/settings-app-v1.html`(整应用原型)。
 - **原因/效果**: 用户「加不了供应商」的交互根因=端点藏在默认收起的 details 里、添加卡默认收着、Key 字段视觉优先级低;现在打开设置页第一屏即双栏,添加/填 Key/拉模型/测试全在右栏一步直达,整页只有一个「保存」,与 pi-web 模型页心智一致。
 - **验证**: 内嵌 JS `new Function` 语法 OK、无 provOpen/provAddOpen 残留;`smoke_settings` PASS 8/0;一次性渲染 harness(smoke 桩+真实 config):双栏渲染(左列表真实端点/模型 + 右端点详情/新端点表单/Bing 卡)3 项全过,共 11/0;`ui_check` 7/0;`config` 19/0、`providers` 10/0、`dictionary` 11/0;lens 诊断仅既有 innerHTML(el helper,非本轮引入)+风格项;活桥 GET /settings 61762B 新页全标记在、GET /api/v1/config 回读用户真实行(deepseek-v4-flash + sk-…打码)正常;桥与 tmp 文件已清理,用户 config.json 未动。
-- **是否需用户测试**: 需(纯 Web 侧): 页面 mtime 自动刷新,浏览器 F5 即见双栏(桥不用重启);「获取可用模型」拉未保存的 ad-hoc 端点走 bridge_server.js 新分支(第 104 轮已 commit),用户旧桥若早于它启动则重启一次桥;试跑: 左侧端点行 → 右栏填 Key(留空=保持原 Key)/「获取可用模型」勾选 → 顶栏保存 → 左栏出现新模型行。
-
-## 第一百零六轮(2026-11-06): 设置页端点三修(排序显示错/载入诊断/哨兵加固)+ E2E 误碰活配置事故清理(ui-model-v4, 本轮 commit)
-- **优化主题**: 用户报 3 个 bug:①打开设置页模型端点列表是空的,点「添加端点」才显示;②添加端点保存后刷新页面没有显示;③↑↓调优先级的显示错。逐一归因并修复。
+- **是否需用户测试**: 需(纯 Web 侧): 页面 mtime 自动刷新,浏览器 F5 即见双栏(桥不用重启);「获取可用模型」拉未保存的 ad-hoc 端点走 bridge_server.js 新分支(第 104 轮已 commit),用户旧桥若早于它启动则重启一次桥;试跑: 左侧端点行 → 右栏填 Key(留空=保持原 Key)/「获取可用模型」勾选 → 顶栏保存 → 左栏出现新模型行。## 第一百零六轮(2026-11-06/07): 设置页三个 bug 的真实根因修复(整页 null 异常 + 挂载前渲染 + 排序假交换)+ E2E 误碰活配置事故清理(ui-model-v4, commit f06d01c + 本轮)
+- **优化主题**: 用户报 3 个 bug:①打开设置页模型端点列表是空的,点「＋添加端点」才显示;②添加端点保存后刷新页面没有显示;③↑↓调优先级的显示错。
 - **改动文件**:
-  - `core/settings_page.html`: ①`provDetailProvider` ↑/↓ 排序修复——原实现无临时变量原地交换(`provRows[i0-1]=r; provRows[i0]=provRows[i0-1]` 两槽同写 r,邻位行丢失 → 列表显示重复/消失),改标准 3 行 swap;②载入/保存后写 `document.title`(`设置 · 端点 N 行` / `设置 · 载入失败` / `设置 · 已保存`)——用户/排障一眼可见「当前 tab 是不是新页、桥通不通、加载到几行」。
-  - `core/config.js`: `applyOpenaiProviders` 哨兵加固——打码描述符经传输管道损坏成 U+FFFD(替换符)时仍识别为哨兵:有原值 → 保留库里明文;无原值 → 丢弃。绝不让损坏/字面哨兵当明文入库(本轮事故护栏)。
-  - `tests/config.test.js`: +1 回归(U+FFFD 损坏描述符,有原值保留/无原值丢弃)。
-  - `docs/OPTIMIZATION_LOG.md`(本条)。
-- **原因/效果**:
-  - Bug③=真代码缺陷,已修(交换无临时变量,两槽同值 → 显示重复行/丢邻位行)。
-  - Bug①②服务端持久化链路已 E2E 验通(GET/POST 往返、活桥 61KB 新页服务、disk 落库均正常),最可能是用户 tab 长期挂着旧缓存页 / 桥进程内存态过期。加 title 诊断后,「看到的是哪版页、桥通不通、加载几行」不再靠猜。
-  - **事故披露与清理**: 本轮 E2E POST 误打到用户活桥(临时桥因 8791 被占用静默 exit 后,curl 直达用户桥 pid 10024),测试行 `pNewTest` 落进 `config/config.json`;且管道传输把打码串里的 `…` 损坏为 U+FFFD 绕过了旧哨兵判定,用户 35 字符 DeepSeek Key 的本地副本被 9 字符损坏串覆盖(无法从本地恢复,需用户在 DeepSeek 控制台重设)。已清理: 删 `pNewTest` 行、`k1` 清成空值(下一次 `migrateOpenaiProviders` 会按免 Key 处理,Bing 兜底仍可用)。
-- **验证方式**: `tests/config.test.js` 20/0(含新增 U+FFFD 回归)、`tests/providers.test.js` 10/0、`tests/dictionary.test.js` 11/0、`ui-task/scripts/smoke_settings.js` PASS 8/0、`ui-task/scripts/ui_check.js` PASS 7/0;swap 修复后 grep 确认 L529/532 均为 3 行临时变量交换;config.json 清理后回读 `keys=k1:""` 且无 `pNewTest`。
-- **是否需用户测试**: 需,三步: ①**重启桥进程**(pid 10024 内存态还带着误注入的 `pNewTest` + 损坏 k1,磁盘已清理但只重启才生效);②设置页 **Ctrl+Shift+R 强刷**,tab 标题应显示「设置 · 端点 N 行」(N≥1 = 新页生效;若仍是旧标题 = 还在跑缓存旧页,再强刷);③旧 DeepSeek Key 本地副本已损坏,在 DeepSeek 控制台重设/新建 Key 后在设置页端点详情里填入新 Key 再保存;顺手试一次 ↑↓ 排序确认显示正确。「获取可用模型」ad-hoc 分支(第 104 轮)同样需要这次重启才生效。
+  - `core/settings_page.html`:
+    - **Bug ①(列表空)**: `buildProvidersSection()` 原先在**本节还没挂到 `#form` 时**就调用 `renderProvSection()`;而 `renderProvList()`/`renderProvDetail()` 都用 `document.getElementById("provRowsBox"/"provAddBox")` 做守卫、查不到就 `return` —— 挂在文档外必然查不到,于是静默早退,**挂载之后再没人重渲染** → 左列表与右详情恒为空,直到点「＋添加端点」触发一次渲染才出现。修法: 把渲染调用从 `buildProvidersSection()` 移到 `render()` 里 `form.appendChild(buildProvidersSection())` 之后。
+    - **Bug ②(保存不生效)**: `formSnapshot()` / `validateAll()` / `save()` 都是 `document.getElementById(idOf(f.key)).closest(".row")` 裸调;而 `type:"providers"` 的控件组(回退服务商复选框)历史上**只生成 `id+"_"+provider` 子项,从不生成 `idOf(key)` 本身** → `getElementById` 返回 null → `.closest` 抛 `Cannot read properties of null (reading 'closest')`。后果链: `load()` 末尾 `syncSnapshot()` 抛 → 状态/标题显示「载入失败」;点保存 → `validateAll()` 先抛 → **POST /api/v1/config 永不发出**(所以页面留白且刷新无变化)。修法: ①新增 `rowOf(key)`(查不到返回 null);②三处调用改用 `rowOf()` 并对 null 早退;③给 `type:"providers"` 的容器补 `id: id`,让 `rowOf` 真能命中。
+    - **Bug ③(排序显示错)**: `provDetailProvider` 的 ↑/↓ 无临时变量原地交换(`provRows[i0-1]=r; provRows[i0]=provRows[i0-1]` 两槽同写 `r` → 邻位行丢失/重复),改标准 3 行 swap。
+    - 载入/保存后写 `document.title`(`设置 · 端点 N 行` / `设置 · 载入失败` / `设置 · 已保存`)—— 排障时一眼可见「当前 tab 是不是新页、桥通不通、载入到几行」。
+  - `core/config.js`: `applyOpenaiProviders` 哨兵加固——打码描述符经传输管道损坏成 U+FFFD 替换符时仍判为哨兵:有原值 → 保留库里明文;无原值 → 丢弃(本轮事故护栏)。
+  - `tests/config.test.js`: +1 回归(U+FFFD 损坏描述符:有原值保留 / 无原值丢弃)。
+  - `ui-task/scripts/ui_check.js`: +3 静态回归护栏 —— ↑/↓ 必须是带临时变量的真交换;禁止 `getElementById(idOf(..)).closest` 裸调(必须走 `rowOf`);`buildProvidersSection` 内不得在挂载前调 `renderProvSection()`,且 `render()` 挂载后必须调一次。
+- **原因/效果**: 上一轮把 ①② 归因为「浏览器缓存旧页 / 桥内存态过期」是**错的** —— 真实浏览器复现直接打出 `载入失败:Cannot read properties of null (reading 'closest')`,证实是第 100 轮引入 dirty 快照时埋下的 null 异常,一处异常同时废掉「载入渲染收尾」和「保存」两条路径。修复后真机验证: 打开页面即显示 Bing + 端点行 + 模型行,右栏详情完整。
+  - **事故披露与清理**: 2026-11-06 21:41 本轮 E2E POST 误打到用户活桥(临时桥因 8791 被占用静默 exit 后,curl 直达用户桥),测试行 `pNewTest` 落进 `config/config.json`;且管道传输把打码串里的 `…` 损坏为 U+FFFD 绕过旧哨兵判定,用户 35 字符 DeepSeek Key 的本地副本被 9 字符损坏串覆盖(本地不可恢复)。已清理: 删 `pNewTest`、清空 `k1`、把同样被管道损坏的端点名 `OpenAI <乱码>` 还原为 `OpenAI 默认端点`、清空被损坏的 legacy `openai.apiKey`(hasApiKey 由假 true 变为如实 false);修复走活桥 API 写入(内存与磁盘一致),修复前备份 `config/config.json.bak-r106`。
+- **验证方式**:
+  - 单测/冒烟: `tests/config.test.js` 20/0、`tests/providers.test.js` 10/0、`tests/dictionary.test.js` 11/0、`ui-task/scripts/smoke_settings.js` PASS 8/0、`ui-task/scripts/ui_check.js` PASS 10/0(含本轮 +3 护栏)。
+  - **真浏览器(Edge headless + CDP)回归**: ①用户活桥页面 dump-dom: title=`设置 · 端点 1 行`、status=`已载入`、`mp-item`=2、左栏含 `OpenAI 默认端点` 与模型行 `deepseek-v4-flash`、右栏详情已渲染、`f_fallbackProviders` id 存在、全页无 U+FFFD;②点真实「保存」按钮: title→`设置 · 已保存`、status→`已保存(游戏内下一条消息生效)`,保存前后 `config.json` 仅 `overlay.accent` 大小写归一(`#C9A44E`→`#c9a44e`,同色),无其它字段变化;③排序: 内存临时行 `start=legacy,tmpA → afterUp=tmpA,legacy → afterDown=legacy,tmpA`(双向正确、未落盘);④**隔离实例完整链路**(`logs/tmp_iso` 复制桥 + 独立 config,端口 8798,不碰用户配置): 载入 1 行 → 点「＋添加端点」填表 → 「加入端点列表」→ 点保存 → 桥与磁盘均出现 2 行(新行 keyCount=1) → **整页重载后 title=`设置 · 端点 2 行`、左栏含 `E2E-TestRow`** —— 「加端点→保存→刷新仍在」闭环成立。
+- **是否需用户测试**: 需: ①浏览器 **Ctrl+Shift+R 强刷** `http://127.0.0.1:8791/settings`(页面 mtime 自动刷新,桥无需重启),应立刻看到左栏 Bing + 你的端点 + 模型行、右栏详情;tab 标题显示「设置 · 端点 N 行」。②你的 DeepSeek Key 本地副本已被本轮事故损坏,请在 DeepSeek 控制台**新建/重设 Key** 后在该端点详情里填入并保存(在此之前该行是免 Key 行 → 会 401 后落到 Bing 兜底,翻译仍可用只是走 Bing)。③顺手试一次 ↑↓ 排序与「获取可用模型」。

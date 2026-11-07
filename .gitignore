@@ -1,6 +1,9 @@
 # 本地敏感配置(含 API Key),绝不入库
 config/config.json
 config.json
+# 配置备份(同样含 API Key,含事故备份 *.bak-r*)
+config/*.bak
+config/*.bak-*
 
 # 用户本地学习词典(含个人聊天原文),不入库;首次运行由 core/dictionary.js 自动生成
 config/dictionary.json

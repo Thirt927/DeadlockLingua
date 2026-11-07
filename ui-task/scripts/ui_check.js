@@ -82,6 +82,33 @@ ok("API 契约标记（/api/v1/config 与 /api/v1/test）", () => {
   if (!html.includes("/api/v1/test")) throw new Error("未引用 /api/v1/test（Key 测试入口缺失，验收未达）");
 });
 
+// 第 106 轮两个致命 bug 的回归护栏：
+// ① provDetailProvider 无临时变量原地交换 → 邻位行丢失
+// ② getElementById(idOf(key)) 裸 .closest → type=providers 控件组没有该 id → null 异常 → 整页载入失败 + 保存永不发出
+// ③ buildProvidersSection 在挂载前 renderProvSection → 两个渲染函数静默早退 → 左列表/右栏全空
+ok("端点排序使用带临时变量的真交换（第 106 轮 Bug 3）", () => {
+  if (/provRows\[i0[^\]]*\]\s*=\s*r\b/.test(html)) throw new Error("排序仍是无临时变量的原地交换（邻位行会丢失）");
+  const ups = html.match(/const t = provRows\[i0 - 1\][\s\S]{0,80}?provRows\[i0\] = t/g) || [];
+  const dns = html.match(/const t = provRows\[i0 \+ 1\][\s\S]{0,80}?provRows\[i0\] = t/g) || [];
+  if (!ups.length || !dns.length) throw new Error("↑/↓ 未使用 3 行临时变量交换");
+});
+
+ok("字段行查询走 rowOf()，不裸用 getElementById(idOf(..)).closest（第 106 轮 Bug 1/2）", () => {
+  if (/getElementById\(\s*idOf\([^)]*\)\s*\)\s*\.closest/.test(html)) {
+    throw new Error("存在 getElementById(idOf(...)).closest 裸调用（控件缺失时抛 null，整页载入失败/保存不生效）");
+  }
+  if (!html.includes("function rowOf")) throw new Error("rowOf() 缺失");
+});
+
+ok("模型接入左右栏在挂载到 #form 之后才渲染（第 106 轮 Bug 1）", () => {
+  const fn = html.match(/function buildProvidersSection\(\)[\s\S]*?\n\}/);
+  if (!fn) throw new Error("buildProvidersSection 缺失");
+  if (/^\s{0,2}renderProvSection\(\);\s*$/m.test(fn[0])) throw new Error("buildProvidersSection 内仍在挂载前调用 renderProvSection()（会静默早退导致列表为空）");
+  const rf = html.match(/function render\(\)[\s\S]*?paintKeyDots\(\);/);
+  if (!rf) throw new Error("render() 缺失");
+  if (!rf[0].includes("renderProvSection()")) throw new Error("render() 在挂载后未调用 renderProvSection()");
+});
+
 function liveSmoke() {
   return new Promise((resolve) => {
     const req = http.get({ host: "127.0.0.1", port: 8791, path: "/settings", timeout: 1500 }, (res) => {
