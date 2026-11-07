@@ -198,12 +198,26 @@ function loadBuiltin() {
   return {};
 }
 
+// 英雄简写 -> 按目标语言取正确方向的名字(前缀 en 取官方英文名,其余取官方中文名)
+function heroNameFor(word, prefix) {
+  const zh = heroNames.lookupHeroAbbr(word);
+  if (!zh) return "";
+  if (String(prefix || "").toLowerCase() === "en") return heroNames.HERO_EN[zh] || "";
+  return zh;
+}
+
 // 英雄简写组合:"abr mid" -> 亚伯兰 中路;
 // 要求每个词都能查表(词典或英雄简写)且至少一个词是英雄简写,
 // 避免抢走译服务商的工作
 function lookupComposed(text, prefix, dict) {
   const t = String(text || "").trim();
   if (!t || t.length > 40) return null;
+  // 只对「纯 ASCII 词」组合生效。
+  // ⚠️ 这里曾经没有这道闸门:split(/[^a-z0-9']+/) 会把中文全部当成分隔符丢掉,
+  // 于是「我想玩haze」只剩 "haze" -> 词典命中 -> 整句被替换成「岚梦」,
+  // 用户 //cn 发出的就是英雄名而不是自己想说的话(第 107 轮真实故障)。
+  // 组合直译的语义本来就是"几个英文词拼起来",混入任何非 ASCII 文字都不该走这条路。
+  if (/[^\x00-\x7f]/.test(t)) return null;
   const words = t.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
   if (!words.length || words.length > 6) return null;
   let anyHero = false;
@@ -213,7 +227,7 @@ function lookupComposed(text, prefix, dict) {
     if (dict.user[prefix] && dict.user[prefix][w]) tr = dict.user[prefix][w];
     if (!tr && dict.builtin[prefix] && dict.builtin[prefix][w]) tr = dict.builtin[prefix][w];
     if (!tr && dict.learned[prefix] && dict.learned[prefix][w]) tr = dict.learned[prefix][w];
-    if (!tr) tr = heroNames.lookupHeroAbbr(w);
+    if (!tr) tr = heroNameFor(w, prefix);
     if (!tr) return null;
     if (heroNames.isHeroAbbr(w)) anyHero = true;
     parts.push(String(tr));
@@ -259,6 +273,7 @@ function save() {
 module.exports = {
   load,
   lookup,
+  lookupComposed,
   record,
   flushLearned,
   startAutoFlush,

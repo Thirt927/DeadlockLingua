@@ -32,6 +32,14 @@ const HERO_ABBR_OWNER = {};
   }
 })();
 
+// 反查表(官方中文名 -> 官方英文名)。词典组合直译需要按目标语言给出正确方向的英雄名:
+// 目标是英文时不能返回中文名(曾把 "abr mid" 翻成 "亚伯兰 中路" 发进英文局)。
+const HERO_EN = {};
+for (const name of Object.keys(HERO_ZH)) {
+  const zh = HERO_ZH[name];
+  if (HERO_EN[zh] === undefined) HERO_EN[zh] = name;
+}
+
 function lookupHeroAbbr(w) {
   if (typeof w !== "string" || w.length < 2) return "";
   return HERO_ABBR[w.toLowerCase()] || "";
@@ -41,4 +49,4 @@ function isHeroAbbr(w) {
   return typeof w === "string" && Object.prototype.hasOwnProperty.call(HERO_ABBR, w.toLowerCase());
 }
 
-module.exports = { HERO_ZH, HERO_ABBR, lookupHeroAbbr, isHeroAbbr };
+module.exports = { HERO_ZH, HERO_EN, HERO_ABBR, lookupHeroAbbr, isHeroAbbr };

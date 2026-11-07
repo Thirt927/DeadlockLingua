@@ -29,6 +29,7 @@ const { execFile, execFileSync, spawn } = require("child_process");
 const configStore = require("./config");
 const providerRegistry = require("./providers/registry");
 const dictionary = require("./dictionary");
+const langGuard = require("./lang_guard");
 const steamIdEnrich = require("./steamid_enrich");
 const overlay = require("./overlay");
 const btipcTransport = require("./btipc/transport");
@@ -742,6 +743,15 @@ async function runTranslate(cfg, payload) {
   // skipCache(连通性测试):词典/缓存都会让"测试通过"不经过服务商,必须绕过
   const dictHit = payload.skipCache ? null : dictionary.lookup(text, payload.targetLanguage || cfg.defaults.targetLanguage || "zh-Hans");
   if (dictHit) return dictHit;
+
+  // 同语言直通:正文已经明显是目标语言时不调服务商,原文即译文。
+  // 起因(第 107 轮)://cn 发「我想玩haze」,服务商把它改成 "haze"、词典组合直译把它改成「岚梦」。
+  // 跳过 skipCache(服务商连通性测试) —— 那里必须真的打一次网络,否则测试会假通过。
+  const earlyTargetLang = payload.targetLanguage || cfg.defaults.targetLanguage || "zh-Hans";
+  if (!payload.skipCache && langGuard.looksAlreadyInTarget(text, earlyTargetLang)) {
+    log("info", "passthrough (already " + earlyTargetLang + "): " + String(text).slice(0, 60).replace(/\s+/g, " "));
+    return { translation: text, detectedLanguage: earlyTargetLang, viaPassthrough: true };
+  }
 
   // 缓存命中:同文本直接返回上次结果(词典未覆盖的长句/短语重复出现时,零网络延迟)
   const targetLang = payload.targetLanguage || cfg.defaults.targetLanguage || "zh-Hans";

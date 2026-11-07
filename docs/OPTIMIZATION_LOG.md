@@ -2343,3 +2343,20 @@ ode -e "JSON.parse(...)" 通过)。
   - 单测/冒烟: `tests/config.test.js` 20/0、`tests/providers.test.js` 10/0、`tests/dictionary.test.js` 11/0、`ui-task/scripts/smoke_settings.js` PASS 8/0、`ui-task/scripts/ui_check.js` PASS 10/0(含本轮 +3 护栏)。
   - **真浏览器(Edge headless + CDP)回归**: ①用户活桥页面 dump-dom: title=`设置 · 端点 1 行`、status=`已载入`、`mp-item`=2、左栏含 `OpenAI 默认端点` 与模型行 `deepseek-v4-flash`、右栏详情已渲染、`f_fallbackProviders` id 存在、全页无 U+FFFD;②点真实「保存」按钮: title→`设置 · 已保存`、status→`已保存(游戏内下一条消息生效)`,保存前后 `config.json` 仅 `overlay.accent` 大小写归一(`#C9A44E`→`#c9a44e`,同色),无其它字段变化;③排序: 内存临时行 `start=legacy,tmpA → afterUp=tmpA,legacy → afterDown=legacy,tmpA`(双向正确、未落盘);④**隔离实例完整链路**(`logs/tmp_iso` 复制桥 + 独立 config,端口 8798,不碰用户配置): 载入 1 行 → 点「＋添加端点」填表 → 「加入端点列表」→ 点保存 → 桥与磁盘均出现 2 行(新行 keyCount=1) → **整页重载后 title=`设置 · 端点 2 行`、左栏含 `E2E-TestRow`** —— 「加端点→保存→刷新仍在」闭环成立。
 - **是否需用户测试**: 需: ①浏览器 **Ctrl+Shift+R 强刷** `http://127.0.0.1:8791/settings`(页面 mtime 自动刷新,桥无需重启),应立刻看到左栏 Bing + 你的端点 + 模型行、右栏详情;tab 标题显示「设置 · 端点 N 行」。②你的 DeepSeek Key 本地副本已被本轮事故损坏,请在 DeepSeek 控制台**新建/重设 Key** 后在该端点详情里填入并保存(在此之前该行是免 Key 行 → 会 401 后落到 Bing 兜底,翻译仍可用只是走 Bing)。③顺手试一次 ↑↓ 排序与「获取可用模型」。
+
+## 第一百零七轮(2026-11-07): 出站 `//cn` 把「我想玩haze」发成「岚梦」——词典组合直译吞掉中文 + 同语言直通(ui-model-v4 补丁)
+- **优化主题**: 用户报「`//cn 我想玩haze` 会发出去『岚梦』,这不是我的本意」。
+- **真根因(两条,都在桥端)**:
+  1. **`core/dictionary.js: lookupComposed()` 把中文当分隔符丢掉**。它用 `t.toLowerCase().split(/[^a-z0-9']+/)` 切词,中文全被切成空段 → 「我想玩haze」只剩 `haze` → 词典/英雄简写命中 → 直接把**整句译文替换成「岚梦」**(返回 `detectedLanguage:"en"`)。这是「只发了一个英雄名」的直接原因。
+  2. **顺带修**: 同一函数的英雄名方向写死成中文 —— 目标是英文时 `heroNames.lookupHeroAbbr()` 仍返回官方中文名,`//en abr mid` 会发出「亚伯兰 中路」。
+  3. **服务商侧同语言改写**: 即使绕过词典,目标 zh 时把「我想玩haze」交给 DeepSeek/agnes 会返回 `haze`(丢掉「我想玩」)—— 模型对「已经是目标语言」的文本并不保证原样输出,所以必须由桥先判同语言、不花这次调用。
+- **改动文件**:
+  - `core/dictionary.js`: `lookupComposed()` 增加非 ASCII 闸门 `if (/[^\x00-\x7f]/.test(t)) return null;`(组合直译的语义本就是「几个英文词拼起来」);新增 `heroNameFor(word, prefix)`——前缀 `en` 取官方英文名(`heroNames.HERO_EN`),其余取官方中文名;导出 `lookupComposed` 供测试注入假词典。
+  - `core/hero_names.js`: 新增反查表 `HERO_EN`(官方中文名 → 官方英文名)并导出。
+  - `core/lang_guard.js`(新): `looksAlreadyInTarget(text, targetLanguage)` —— 目标 zh*:含 ≥2 汉字、无假名/谚文/西里尔/希腊等其它文字、且 `han >= latin * 0.3`;目标 en:纯 ASCII 且 ≥2 拉丁字母;其它语言一律 false。
+  - `core/bridge_server.js: runTranslate()`: 词典命中之后、缓存之前插入同语言直通——`if (!payload.skipCache && langGuard.looksAlreadyInTarget(text, earlyTargetLang)) return { translation: text, detectedLanguage: earlyTargetLang, viaPassthrough: true }`。放在缓存**之前**是为了让历史误存的坏译文(`haze`)失效;`skipCache`(服务商连通性测试)必须绕过,否则测试假通过。
+  - `tests/dictionary_composed.test.js`(新,8 项)/`tests/lang_guard.test.js`(新,11 项): 中文混排不得走组合直译、纯 ASCII 简写仍命中、`en` 方向取英文名、日/韩/俄文不误判中文、英文为主只夹一个汉字仍翻译等。
+  - 游戏侧**无需改动**: 直通返回 `detectedLanguage = 目标语言`,mod 的 `//cn` 分支(`send = (trText && !sameLanguage(detected, ovTarget)) ? trText : ovBody`)与普通出站分支都会据此按原文发送。
+- **原因/效果**: `//cn 我想玩haze` → 原样发出「我想玩haze」(既不被替换成英雄名,也不被模型改写成半句),且**零服务商调用**;`//cn` 发英文时行为不变(正常翻译)。
+- **验证方式**: 单测 `dictionary` 11/0、`dictionary_composed` 8/0、`lang_guard` 11/0、`config` 20/0、`providers` 10/0、`https_panel_server` 48/0、`btipc` 4 套全 PASS;隔离实例(`logs/tmp_iso` 复制 core+config,端口 8798)实测 `POST /api/v1/translate`: `{我想玩haze, zh-Hans}` → 原样返回 + `detectedLanguage: zh-Hans`(日志 `passthrough (already zh-Hans)`)、`{我想玩 haze}` / `{中路来人}` 同样直通、`{I want to play haze, zh-Hans}` 正常翻成「我想玩岚梦」、`{abr mid, en}` 走直通不再输出中文名;真实 `dictionary.lookup("我想玩haze","zh-Hans")` → `null`(不再 viaComposed),`"haze mid"` 仍组合命中「岚梦 中路」。注意: 中文 body 必须用 `--data-binary @file` 传(curl -d 里的中文会被 shell 编码打坏,曾误判成「代码没生效」)。
+- **是否需用户测试**: 需——**重启桥进程**(桥端代码改动)后,游戏里 `//cn 我想玩haze` 应原样发出;浏览器无变化。
