@@ -76,3 +76,6 @@ config/certs/
 
 # 出装翻译回流数据（v1.9.92 起不再写入；历史文件仅本地保留）
 data/
+
+# 本机 goal 提示词（含本机绝对路径，不入库）
+ui-task/GOAL_PROMPT.md
