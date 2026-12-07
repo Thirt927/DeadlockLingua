@@ -73,3 +73,6 @@ config/certs/
 
 # Ralph loop runner state (not committed)
 .ralph-runner/
+
+# 出装翻译回流数据（v1.9.92 起不再写入；历史文件仅本地保留）
+data/
