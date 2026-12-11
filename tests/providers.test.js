@@ -10,14 +10,29 @@ const openai = require(path.join("..", "core", "providers", "openai.js"));
 
 let passed = 0;
 let failed = 0;
+const pending = [];
+function fmtErr(e) {
+  return (e && e.stack ? e.stack.split("\n").slice(0, 3).join("\n      ") : e);
+}
 function t(name, fn) {
   try {
-    fn();
+    const r = fn();
+    // 异步用例(网络层/预算相关的)排到 collected 里,最后统一收尾
+    if (r && typeof r.then === "function") {
+      pending.push(r.then(function () {
+        passed += 1;
+        console.log("  ok  " + name);
+      }, function (e) {
+        failed += 1;
+        console.log("FAIL  " + name + "\n      " + fmtErr(e));
+      }));
+      return;
+    }
     passed += 1;
     console.log("  ok  " + name);
   } catch (e) {
     failed += 1;
-    console.log("FAIL  " + name + "\n      " + (e && e.stack ? e.stack.split("\n").slice(0, 3).join("\n      ") : e));
+    console.log("FAIL  " + name + "\n      " + fmtErr(e));
   }
 }
 
@@ -140,7 +155,7 @@ t("buildCandidatePlan 跳过空 value 的 Key", () => {
   assert.strictEqual(plan[0].key.id, "k2");
 });
 
-t("免 Key 行(keys:[]) → 空 Bearer 候选(Ollama 直连);有 Key 但全停用仍跳过", () => {
+t("免 Key 行(keys:[]) → 空 Bearer 候选(Ollama 直连);远端零 Key 行跳过;有 Key 但全停用仍跳过", () => {
   const rows = [
     { id: "p0", name: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "llama3", enabled: true, keys: [] },
     { id: "p1", name: "A", baseUrl: "https://a.example", model: "m", enabled: true, keys: [{ id: "k1", value: "sk-x", enabled: false }] },
@@ -149,7 +164,74 @@ t("免 Key 行(keys:[]) → 空 Bearer 候选(Ollama 直连);有 Key 但全停�
   assert.strictEqual(plan.length, 1);
   assert.strictEqual(plan[0].key.id, "__nokey__");
   assert.strictEqual(plan[0].row.id, "p0");
+
+  // 2026-12-11:远端 host 的零 Key 行不再当免 Key 端点 —— 以前会给 api.deepseek.com
+  // 发空 Bearer,必 401,白烧一次往返还把后面的回退链拖死。
+  const remoteOnly = [
+    { id: "r0", name: "deepseek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", enabled: true, keys: [] },
+  ];
+  assert.strictEqual(openai.buildCandidatePlan(remoteOnly).length, 0);
+  assert.strictEqual(openai.isLocalEndpoint("https://api.deepseek.com"), false);
+  assert.strictEqual(openai.isLocalEndpoint("http://192.168.1.9:11434/v1"), true);
+  assert.strictEqual(openai.isLocalEndpoint("http://localhost:11434/v1"), true);
 });
 
-console.log("\npassed=" + passed + " failed=" + failed);
-if (failed > 0) process.exit(1);
+// deadlineAt 预算:第一行连不上时不能把后面的行一起殉葬,且预算耗尽要停手
+t("预算耗尽后不再尝试后续端点(deadlineAt)", async () => {
+  const rows = [
+    { id: "d0", name: "deepseek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", enabled: true, keys: [{ id: "k", value: "sk-bad", enabled: true }] },
+  ];
+  const out = await openai.translateRows("hello", { sourceLanguage: "English", targetLanguage: "Chinese", timeoutMs: 3000, deadlineAt: Date.now() - 1 }, rows);
+  assert.ok(out.error, "should fail");
+  assert.ok(/预算用尽|budget/i.test(out.error.message), "got: " + out.error.message);
+});
+
+// 思考型模型(deepseek-v4/flash 等):先吐 reasoning_content,max_tokens 小时 content 为空。
+// 回归:①关思考重试能拿到正文 ②端点不认 thinking 参数时「只有思考、没有正文」也算测试通过
+// (用户 2026-12-11 实踩:Key 明明是好的,界面一直报「翻译服务返回为空」)
+t("思考型模型 content 为空:关思考重试 / 只回思考内容仍算测试通过", async () => {
+  const http = require("http");
+  function serve(handler) {
+    return new Promise(function (resolve) {
+      const srv = http.createServer(handler);
+      srv.listen(0, "127.0.0.1", function () { resolve(srv); });
+    });
+  }
+  // A:认 thinking 参数(像 deepseek) —— 关掉思考就给正文
+  const srvA = await serve(function (req, res) {
+    let body = "";
+    req.on("data", function (c) { body += c; });
+    req.on("end", function () {
+      const payload = JSON.parse(body || "{}");
+      const noThink = !!(payload.thinking && payload.thinking.type === "disabled");
+      const msg = noThink
+        ? { role: "assistant", content: "ok" }
+        : { role: "assistant", content: "", reasoning_content: "thinking...", finish_reason: "length" };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ model: "deepseek-flash", choices: [{ index: 0, message: msg, finish_reason: noThink ? "stop" : "length" }] }));
+    });
+  });
+  const rowA = { id: "rA", name: "A", baseUrl: "http://127.0.0.1:" + srvA.address().port + "/v1", model: "deepseek-flash", enabled: true, keys: [{ id: "kA", value: "sk-local", enabled: true }] };
+  const outA = await openai.testRow(rowA, null, 5000);
+  srvA.close();
+  assert.strictEqual(outA.ok, true, "A should pass, got: " + JSON.stringify(outA));
+
+  // B:完全忽略 thinking 参数,永远只回 reasoning_content
+  const srvB = await serve(function (req, res) {
+    req.on("data", function () {});
+    req.on("end", function () {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "", reasoning_content: "only thoughts" }, finish_reason: "length" }] }));
+    });
+  });
+  const rowB = { id: "rB", name: "B", baseUrl: "http://127.0.0.1:" + srvB.address().port + "/v1", model: "thinking-model", enabled: true, keys: [{ id: "kB", value: "sk-local", enabled: true }] };
+  const outB = await openai.testRow(rowB, null, 5000);
+  srvB.close();
+  assert.strictEqual(outB.ok, true, "B(only reasoning) should still pass, got: " + JSON.stringify(outB));
+  assert.ok(/思考/.test(outB.note || ""), "B should carry a note, got: " + JSON.stringify(outB));
+});
+
+Promise.all(pending).then(function () {
+  console.log("\npassed=" + passed + " failed=" + failed);
+  if (failed > 0) process.exit(1);
+});

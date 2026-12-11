@@ -113,6 +113,39 @@ t("openai.baseUrl/model 写入", () => {
   assert.strictEqual(out.openai.model, "deepseek-chat");
 });
 
+// 2026-12-11 用户实踩:在网页设置里填了新 Key(legacy 字段),保存后 Key 没了 / 测试还 401。
+// 根因是 applyOpenaiProviders 末尾用「第 1 个可用行」回填 openai.apiKey,而第 1 行没 Key
+// 时回填到后面有 Key 的行,把用户刚写的值覆盖。
+t("legacy apiKey + providers 同时下发:Key 写进第一个无 Key 的启用行,不被回填覆盖", () => {
+  const cur = config.normalize({
+    provider: "openai",
+    openai: {
+      apiKey: "sk-old-agnes",
+      baseUrl: "https://agnes.example/v1",
+      model: "agnes-3.0-flash",
+      providers: [
+        { id: "legacy", name: "deepseek", builtUrl: "", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", enabled: true, keys: [] },
+        { id: "p2", name: "agnes", baseUrl: "https://agnes.example/v1", model: "agnes-3.0-flash", enabled: true, keys: [{ id: "k2", value: "sk-old-agnes", enabled: true }] },
+      ],
+    },
+  });
+  const out = config.applyMaskedUpdate(cur, {
+    openai: {
+      apiKey: "sk-brand-new-777",
+      providers: [
+        { id: "legacy", name: "deepseek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", enabled: true, keys: [] },
+        { id: "p2", name: "agnes", baseUrl: "https://agnes.example/v1", model: "agnes-3.0-flash", enabled: true, keys: [{ id: "k2", value: config.maskKeyValue("sk-old-agnes"), enabled: true }] },
+      ],
+    },
+  });
+  assert.strictEqual(out.openai.providers[0].keys.length, 1, "新 Key 应写进第 1 个无 Key 的行");
+  assert.strictEqual(out.openai.providers[0].keys[0].value, "sk-brand-new-777");
+  assert.strictEqual(out.openai.providers[0].keys[0].value.indexOf("\uFFFD"), -1, "不得存入损坏串");
+  assert.strictEqual(out.openai.apiKey, "sk-brand-new-777", "顶层 apiKey 应跟上新 Key");
+  assert.strictEqual(out.openai.baseUrl, "https://api.deepseek.com", "顶层 baseUrl 应指向拿 Key 的那一行");
+  assert.strictEqual(out.openai.providers[1].keys[0].value, "sk-old-agnes", "另一行的打码 Key 仍保留原值");
+});
+
 console.log("== applyMaskedUpdate: providers 行式(Key 只写) ==");
 
 t("完整重写: 打码描述符回传 = 保持原 Key 值", () => {

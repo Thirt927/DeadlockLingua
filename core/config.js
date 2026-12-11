@@ -19,6 +19,10 @@ const DEFAULTS = {
     apiKey: "",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
+    // 思考型模型(deepseek-v4/flash 等)默认会先吐 reasoning_content,max_tokens 小时
+    // content 直接为空 → "翻译服务返回为空"(2026-12-11 用户实踩"测试连接失败")。
+    // 翻译任务不需要思考,默认关掉;不支持的端点会自动去掉该参数重试。
+    disableThinking: true,
     // v2.3.0 多端点(DSH 行式):数组顺序 = 回退顺序,每行可挂多把 Key(轮询池)。
     // 迁移:providers 为空且旧 apiKey 非空时,normalize() 自动包成第 1 行(不丢数据)。
     providers: [],
@@ -258,7 +262,7 @@ function load() {
     if (fs.existsSync(configPath())) {
       return normalize(JSON.parse(fs.readFileSync(configPath(), "utf8")));
     }
-  } catch (e) {
+  } catch {
     // 配置损坏时回退默认值,不崩溃
   }
   // 首次运行:用默认值自动生成 config.json,方便用户后续查看/调整
@@ -266,7 +270,7 @@ function load() {
   try {
     fs.mkdirSync(configDir(), { recursive: true });
     fs.writeFileSync(configPath(), JSON.stringify(defaults, null, 2), "utf8");
-  } catch (e) {}
+  } catch {}
   return defaults;
 }
 
@@ -295,6 +299,7 @@ function mask(cfg) {
       hasApiKey: !!openaiKey,
       baseUrl: (cfg.openai && cfg.openai.baseUrl) || DEFAULTS.openai.baseUrl,
       model: (cfg.openai && cfg.openai.model) || DEFAULTS.openai.model,
+      disableThinking: !(cfg.openai && cfg.openai.disableThinking === false),
       // v2.3.0 端点列表(Key 只回脱敏描述符,绝不回传明文)
       providers: ((cfg.openai && cfg.openai.providers) || []).map(function (r) {
         return {
@@ -377,14 +382,37 @@ function applyMaskedUpdate(current, incoming) {
 
   if (incoming.openai) {
     const oa = incoming.openai;
+    // 用户显式填的 Key 要单独记下来:下面 applyOpenaiProviders 末尾会用「第 1 个可用行」
+    // 回填 openai.apiKey,行里没 Key 时会把这里刚写的值静默覆盖成旧行的值。
+    // 表现就是「我明明在网页上填了能用的 Key,保存后没了 / 测试还是 401」(2026-12-11)。
+    const explicitOpenaiKey = (typeof oa.apiKey === "string" && oa.apiKey && oa.apiKey !== "********") ? oa.apiKey : "";
     if (typeof oa.apiKey === "string") {
       if (oa.apiKey && oa.apiKey !== "********") cfg.openai.apiKey = oa.apiKey;
       if (oa.apiKey === "") cfg.openai.apiKey = "";
     }
     if (typeof oa.baseUrl === "string" && oa.baseUrl) cfg.openai.baseUrl = oa.baseUrl;
     if (typeof oa.model === "string" && oa.model) cfg.openai.model = oa.model;
+    if (typeof oa.disableThinking === "boolean") cfg.openai.disableThinking = oa.disableThinking;
     // v2.3.0 端点列表:完整重写(Web 设置页)或 id 合并(游戏面板调顺序/开关)
-    if (Array.isArray(oa.providers)) applyOpenaiProviders(cfg, oa.providers);
+    if (Array.isArray(oa.providers)) {
+      applyOpenaiProviders(cfg, oa.providers);
+      // 回填把用户显式填的 Key 覆盖了 → 把它写进第一个「没有可用 Key 的启用行」
+      if (explicitOpenaiKey && cfg.openai.apiKey !== explicitOpenaiKey) {
+        const rowsNow = Array.isArray(cfg.openai.providers) ? cfg.openai.providers : [];
+        const target = rowsNow.find(function (r) {
+          return r.enabled !== false && !r.keys.some(function (k) { return k.enabled !== false; });
+        }) || rowsNow[0];
+        if (target) {
+          const dup = target.keys.some(function (k) { return k.value === explicitOpenaiKey; });
+          if (!dup) {
+            target.keys.unshift({ id: "k" + Math.random().toString(36).slice(2, 7), value: explicitOpenaiKey, enabled: true });
+          }
+          cfg.openai.apiKey = explicitOpenaiKey;
+          cfg.openai.baseUrl = target.baseUrl;
+          cfg.openai.model = target.model;
+        }
+      }
+    }
   }
   if (incoming.deepl) {
     const dl = incoming.deepl;

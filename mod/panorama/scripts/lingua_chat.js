@@ -3794,8 +3794,32 @@ const lobby = isLobbyRow(row);
     }
   }
 
+  // 游戏内错误提示只给人看一句话:技术细节(端点名/HTTP 状态/原始报错)留给
+  // logs/bridge.log 与网页设置页。以前直接把整串 "openai 全部端点失败: deepseek:
+  // API Key 无效(401): Authentication Fails ..." 塞进顶栏气泡下方的半透明红框,
+  // 又长又压在角色身上,用户反馈很难看(2026-12-11)。
+  function friendlyTransError(message) {
+    const m = String(message || "");
+    if (/\(401\)|API Key 无效|auth header/i.test(m)) return { kind: "auth", text: "翻译 Key 失效,请在设置里换一个" };
+    if (/\(403\)|无权限|quota/i.test(m)) return { kind: "auth", text: "翻译 Key 被拒/欠费,请在设置里换一个" };
+    if (/\(429\)|频繁|rate limit/i.test(m)) return { kind: "rate", text: "翻译服务太忙,稍后再试" };
+    if (/\(408\)|超时|timeout|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|连不上/i.test(m)) return { kind: "net", text: "连不上翻译服务,检查网络/代理" };
+    if (/\(400\)|Model Not Exist|模型名/i.test(m)) return { kind: "model", text: "翻译模型名不对,请在设置里换模型" };
+    if (/没填 Key|未配 Key|noUsableKey|no_key/i.test(m)) return { kind: "nokey", text: "翻译端点没配 Key,请在设置里添加" };
+    return { kind: "other", text: "翻译服务暂时不可用" };
+  }
+
+  // 同类错误 30s 内只提示一次:否则每条聊天都挂一个红框,整块面板糊满
+  const TRANS_ERROR_NOTICE_GAP_MS = 30000;
+  const transErrorNoticeAt = {};
+
   function injectError(row, sig, message) {
     if (!isValid(row)) return;
+    const f = friendlyTransError(message);
+    log("translate error [" + f.kind + "]: " + String(message || "").slice(0, 160));
+    const nowE = nowMs();
+    if (nowE - (transErrorNoticeAt[f.kind] || 0) < TRANS_ERROR_NOTICE_GAP_MS) return;
+    transErrorNoticeAt[f.kind] = nowE;
     const hud = isHudRow(row);
     const lobby = isLobbyRow(row);
     const body = hud ? hudLabelHost(row) : (lobby ? lobbyLabelHost(row) : (findClass(row, MESSAGE_BODY_CLASS) || row));
@@ -3810,7 +3834,7 @@ const lobby = isLobbyRow(row);
     }
     try {
       label.AddClass(TRANS_ERROR_CLASS);
-      label.text = "翻译失败: " + String(message || "未知错误").slice(0, 120);
+      label.text = "⚠ " + f.text;
       applyTransLabelStyle(label, true);
     } catch{}
   }
@@ -4129,7 +4153,10 @@ const lobby = isLobbyRow(row);
   // 旧实现出站固定用常量,所以改"延迟时间"对发送毫无效果。
   function outgoingTimeoutMs() {
     const v = State.cfg ? Number(State.cfg.timeoutMs) : 0;
-    if (v > 0) return Math.max(OUTGOING_TIMEOUT_MIN_MS, Math.min(OUTGOING_TIMEOUT_MAX_MS, v));
+    // 桥端把 timeoutMs 当「翻译总预算」(主服务商 55% + 回退链)。位信道往返本身要 2~4 秒,
+    // 所以本地看门狗必须比桥预算宽一点:否则桥刚跑到 Bing 回退、这边已经放弃发原文 ——
+    // 用户看到的就是「Key 失效也不切免费翻译」(2026-12-11 反馈)。
+    if (v > 0) return Math.max(OUTGOING_TIMEOUT_MIN_MS, Math.min(OUTGOING_TIMEOUT_MAX_MS, v + 6000));
     return OUTGOING_TIMEOUT_MS;
   }
 

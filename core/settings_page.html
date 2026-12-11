@@ -247,9 +247,11 @@ const SPEC = [
     { key: "deepl.apiKey", label: "DeepL Key", type: "secret" },
     { key: "google.apiKey", label: "Google Cloud Key", type: "secret" },
     { key: "openai.apiKey", label: "OpenAI 兼容 Key（legacy 单端点）", type: "secret", legacy: true,
-      hint: "旧版单端点配置：保存后读回时自动迁成「模型接入」端点列表的第 1 行；新配置直接在双栏里添加" },
+      hint: "旧版单端点字段。填在这里的 Key 会被写进「模型接入」里第一个还没填 Key 的启用端点；想指定端点就直接在该端点行填 API Key（更明确，推荐）" },
     { key: "openai.baseUrl", label: "OpenAI 兼容 Base URL（legacy）", type: "text", legacy: true, placeholder: "如 https://api.deepseek.com" },
     { key: "openai.model", label: "OpenAI 兼容模型（legacy）", type: "text", legacy: true, placeholder: "如 deepseek-chat" },
+    { key: "openai.disableThinking", label: "关闭思考模式（推荐）", type: "bool",
+      hint: "思考型模型（DeepSeek v4/flash、GPT-5 推理档等）会先把预算花在推理上，正文可能是空的，旧版本会直接报「翻译服务返回为空」。翻译不需要思考，保持开启；端点不支持该参数时会自动去掉重试" },
   ]},
   { group: "游戏内显示", open: true, tag: "也可在游戏内 /tr 改", fields: [
     { key: "ui.enabled", label: "启用翻译", type: "bool" },
@@ -413,6 +415,33 @@ function serializeRows() {
 
 function provRowById(id) { for (let i = 0; i < provRows.length; i++) if (provRows[i].id === id) return provRows[i]; return null; }
 function provLiveKeys(r) { return r.keys.filter(function (k) { return k.enabled && (k.value || k.mask); }); }
+
+// 测试连接:必须把**页面上当前未保存的编辑**(baseUrl/model/新填的明文 Key)一起发过去。
+// 旧版本只发 { rowId },桥端拿磁盘上的旧行去测 —— 用户填了新 Key 点测试必然是 401,
+// 看到的却是“Key 不能用”(2026-12-11 用户真实踩的坑)。
+function providerTestPayload(r) {
+  const plain = r.keys.filter(function (k) { return k.enabled !== false && k.value; })
+    .map(function (k) { return { id: k.id, value: k.value, enabled: true }; });
+  return {
+    rowId: r.id,
+    name: r.name,
+    baseUrl: r.baseUrl,
+    model: r.model,
+    keys: plain,
+    keyId: plain.length ? plain[0].id : undefined,
+  };
+}
+
+function postProviderTest(r, onDone) {
+  fetch("/api/v1/providers/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(providerTestPayload(r)),
+  })
+    .then(function (x) { return x.json(); })
+    .then(function (j) { onDone(j || { ok: false, error: "测试无响应" }); })
+    .catch(function () { onDone({ ok: false, error: "桥不可达" }); });
+}
 
 // ===== 模型接入(pi-web 双栏):左列表树(Bing 内置 + 端点 + 模型)/ 右详情;整页一个「保存」=====
 function buildProvidersSection() {
@@ -612,15 +641,17 @@ function provDetailProvider(r) {
   if (r.lastTest) tres.className = "res " + (r.lastTest.indexOf("✓") === 0 ? "ok" : "bad");
   tb.addEventListener("click", function () {
     tb.disabled = true; tb.textContent = "测试中…";
-    fetch("/api/v1/providers/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rowId: r.id }) })
-      .then(function (x) { return x.json(); })
-      .then(function (j) {
-        tb.disabled = false; tb.textContent = "测试连接";
-        if (j && j.ok) { r.lastTest = "✓ " + j.latencyMs + "ms"; setStatus("「" + r.name + "」测试通过 " + j.latencyMs + "ms", "ok"); }
-        else { r.lastTest = "✕ " + ((j && j.error) || "测试失败"); setStatus("「" + r.name + "」测试失败: " + ((j && j.error) || "未知"), "bad"); }
-        renderProvSection();
-      })
-      .catch(function () { tb.disabled = false; tb.textContent = "测试连接"; r.lastTest = "✕ 桥不可达"; renderProvSection(); });
+    postProviderTest(r, function (j) {
+      tb.disabled = false; tb.textContent = "测试连接";
+      if (j && j.ok) {
+        r.lastTest = "✓ " + j.latencyMs + "ms";
+        setStatus("「" + r.name + "」测试通过 " + j.latencyMs + "ms" + (provDirty ? "(用的是当前页面上的编辑,未保存也会生效)" : ""), "ok");
+      } else {
+        r.lastTest = "✕ " + ((j && j.error) || "测试失败");
+        setStatus("「" + r.name + "」测试失败: " + ((j && j.error) || "未知") + (j && j.hint ? " —— " + j.hint : ""), "bad");
+      }
+      renderProvSection();
+    });
   });
   tr.appendChild(tb); tr.appendChild(tres);
   wrap.appendChild(tr);
@@ -767,14 +798,15 @@ function provDetailModel(r) {
   const rs = el("span", { class: "res", text: r.lastTest || "" });
   t.addEventListener("click", function () {
     t.disabled = true; t.textContent = "测试中…";
-    fetch("/api/v1/providers/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rowId: r.id }) })
-      .then(function (x) { return x.json(); })
-      .then(function (j) {
-        t.disabled = false; t.textContent = "测试这个模型";
-        if (j && j.ok) { r.lastTest = "✓ " + j.latencyMs + "ms"; rs.textContent = r.lastTest; rs.className = "res ok"; }
-        else { r.lastTest = "✕ " + ((j && j.error) || "测试失败"); rs.textContent = r.lastTest; rs.className = "res bad"; }
-      })
-      .catch(function () { t.disabled = false; t.textContent = "测试这个模型"; r.lastTest = "✕ 桥不可达"; rs.textContent = r.lastTest; rs.className = "res bad"; });
+    postProviderTest(r, function (j) {
+      t.disabled = false; t.textContent = "测试这个模型";
+      if (j && j.ok) { r.lastTest = "✓ " + j.latencyMs + "ms"; rs.textContent = r.lastTest; rs.className = "res ok"; }
+      else {
+        r.lastTest = "✕ " + ((j && j.error) || "测试失败");
+        rs.textContent = r.lastTest + (j && j.hint ? " · " + j.hint : "");
+        rs.className = "res bad";
+      }
+    });
   });
   tr.appendChild(t); tr.appendChild(rs);
   wrap.appendChild(tr);

@@ -768,18 +768,29 @@ async function runTranslate(cfg, payload) {
     timeoutMs: Number(payload.timeoutMs) || cfg.timeoutMs,
   };
   const errors = [];
+  // 预算切分:以前主服务商能一直接到 timeoutMs(15s),再乘上行数(3 行 = 45s),
+  // 出站预算早被吃光 → "Key 失效也不白切到 bing"(2026-12-11 实机)。
+  // 现在主阶段只用 55%(上限 9s),剩下的给回退链(bing 通常 <1s)。
+  const totalBudgetMs = Math.max(3000, Number(baseOpts.timeoutMs) || 15000);
+  const t0 = Date.now();
+  const primaryBudgetMs = Math.max(2500, Math.min(Math.round(totalBudgetMs * 0.55), 9000));
+  const primaryOpts = Object.assign({}, baseOpts, {
+    timeoutMs: primaryBudgetMs,
+    deadlineAt: Date.now() + primaryBudgetMs,
+    // 端点行共用全局开关:思考型模型默认关思考(否则 reasoning_content 会把预算/正文吃光)
+    disableThinking: providerCfg.disableThinking !== false,
+  });
   // v2.3.0:openai 类走多端点 + Key 池(行序回退,行内 Key 轮询/自动冷却)
   const openaiRows = Array.isArray(providerCfg.providers) ? providerCfg.providers : [];
   if (provider.id === "openai" && openaiRows.length) {
-    const rowsResult = await provider.translateRows(text, baseOpts, openaiRows);
+    const rowsResult = await provider.translateRows(text, primaryOpts, openaiRows);
     if (!rowsResult.error) {
       return rowsResult;
     }
     errors.push(rowsResult.error.message);
   } else {
     try {
-      // 主服务商单次最多 20s(出站总预算 30s),给回退链(例如 bing)留足时间,避免主服务商超时后回退仍赶不上而发原文
-      const primaryTimeoutMs = Math.min(Number(baseOpts.timeoutMs) || 15000, 20000);
+      const primaryTimeoutMs = Math.min(Number(primaryOpts.timeoutMs) || 15000, 9000);
       const result = await provider.translate(text, Object.assign({}, baseOpts, {
         apiKey: providerCfg.apiKey,
         region: providerCfg.region,
@@ -788,7 +799,7 @@ async function runTranslate(cfg, payload) {
         model: providerCfg.model,
         timeoutMs: primaryTimeoutMs,
         // DeepSeek v4 等默认开思考的模型:翻译任务关闭思考,降低延迟
-        disableThinking: !!providerCfg.disableThinking,
+        disableThinking: providerCfg.disableThinking !== false,
       }));
       return Object.assign(result, { provider: provider.id });
     } catch (e) {
@@ -812,10 +823,17 @@ async function runTranslate(cfg, payload) {
     const fc = (cfg[pid] || {});
     // 需要 Key 的服务商没配 Key 就跳过
     if (pid !== "bing" && !fc.apiKey && !(Array.isArray(fc.providers) && fc.providers.length)) continue;
+    // 回退用「剩下的预算」,不再各自重新计 15s(否则 3 层回退能拖到 45s)
+    const fbBudgetMs = Math.max(2500, totalBudgetMs - (Date.now() - t0));
+    const fbOpts = Object.assign({}, baseOpts, {
+      timeoutMs: fbBudgetMs,
+      deadlineAt: Date.now() + fbBudgetMs,
+      disableThinking: fc.disableThinking !== false,
+    });
     try {
       // 备用里的 openai 类也走多端点(有行才走,没有退回单 Key 旧路)
       if (pid === "openai" && Array.isArray(fc.providers) && fc.providers.length) {
-        const rr = await fb.translateRows(text, baseOpts, fc.providers);
+        const rr = await fb.translateRows(text, fbOpts, fc.providers);
         if (!rr.error) {
           log("info", "fallback -> openai(rows): " + (rr.viaRow || ""));
           return Object.assign(rr, { provider: pid, viaFallback: true });
@@ -823,7 +841,7 @@ async function runTranslate(cfg, payload) {
         errors.push(rr.error.message);
         continue;
       }
-      const fbResult = await fb.translate(text, Object.assign({}, baseOpts, {
+      const fbResult = await fb.translate(text, Object.assign({}, fbOpts, {
         apiKey: fc.apiKey,
         region: fc.region,
         endpoint: fc.endpoint,
@@ -1019,13 +1037,38 @@ async function handleApi(req, res, url, bodyObj) {
 
   if (p === "/api/v1/providers/test" && (req.method === "POST" || req.method === "GET")) {
     // v2.3.0:网页设置页「测试连接」—— 对指定端点行(或指定 Key)发一句小请求
+    // v2.3.2:支持测试**尚未保存**的编辑(baseUrl/model/key),否则用户填了新 Key
+    //         点测试,测的却是磁盘上的旧行(空 Key)→ 永远“测试失败”(2026-12-11 实机)。
     const bodyT = bodyFromRequest(url, bodyObj) || {};
     const cfgT = configStore.load();
     const rows = ((cfgT.openai && cfgT.openai.providers) || []);
-    const row = rows.find(function (r) { return r.id === bodyT.rowId; }) || rows[0];
-    if (!row) return sendJson(res, 404, { ok: false, error: "no_provider_row" });
+    const saved = rows.find(function (r) { return r.id === bodyT.rowId; }) || rows[0] || null;
+    const row = Object.assign({}, saved || {
+      id: bodyT.rowId || "__adhoc__",
+      name: bodyT.name || "未命名端点",
+      baseUrl: "",
+      model: "",
+      enabled: true,
+      keys: [],
+    });
+    if (typeof bodyT.baseUrl === "string" && bodyT.baseUrl) row.baseUrl = bodyT.baseUrl.trim();
+    if (typeof bodyT.model === "string" && bodyT.model) row.model = bodyT.model.trim();
+    // 页面传来的 Key:明文才用;打码哨兵(含 …,与 config.maskKeyValue 同格式)一律忽略,
+    // 否则会拿 "sk-…3456" 当真实 Key 去测,必然 401。
+    const looksMasked = function (v) {
+      return !v || v === "********" || String(v).indexOf("…") !== -1 || String(v).indexOf("\uFFFD") !== -1;
+    };
+    if (typeof bodyT.apiKey === "string" && !looksMasked(bodyT.apiKey)) {
+      row.keys = [{ id: "__adhoc__", value: bodyT.apiKey.trim(), enabled: true }];
+    } else if (Array.isArray(bodyT.keys) && bodyT.keys.length) {
+      const inline = bodyT.keys.filter(function (k) { return k && k.enabled !== false && !looksMasked(k.value); })
+        .map(function (k) { return { id: String(k.id || "__adhoc__"), value: String(k.value).trim(), enabled: true }; });
+      if (inline.length) row.keys = inline;
+    }
     const openaiMod = require("./providers/openai");
-    const out = await openaiMod.testRow(row, bodyT.keyId, 8000);
+    const out = await openaiMod.testRow(row, bodyT.keyId, 15000);
+    log("info", "providers/test " + (row.name || row.id) + " model=" + (row.model || "-") +
+      " -> " + (out.ok ? "ok " + out.latencyMs + "ms" : "fail " + String(out.error || "").slice(0, 120)));
     sendJson(res, 200, out);
     return;
   }
